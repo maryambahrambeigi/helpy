@@ -1,0 +1,18 @@
+# Render Blueprint: https://render.com/docs/blueprint-spec
+# Free Node web service. Paste the Neon connection string when Render asks for DATABASE_URL.
+services:
+  - type: web
+    name: helpy
+    runtime: node
+    plan: free
+    region: oregon
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22.21.0"
+      - key: SEED_DEMO
+        value: "false"
+      - key: DATABASE_URL
+        sync: false
