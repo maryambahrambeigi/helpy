@@ -1,6 +1,7 @@
 import { currentAccount } from "@/lib/auth";
 import { applySync } from "@/lib/db";
 import { dbJson, json } from "@/lib/http";
+import { notifyRequester, notifyUrgentNeed } from "@/lib/push";
 import type { SyncOp } from "@/lib/types";
 
 export async function POST(request: Request) {
@@ -16,12 +17,19 @@ export async function POST(request: Request) {
   const ip = (forwarded?.split(",")[0]?.trim() || request.headers.get("x-real-ip") || "unknown").slice(0, 64);
   return dbJson(async () => {
     const account = await currentAccount();
-    return {
-      results: await applySync(
-        ops as SyncOp[],
-        account ? { userId: account.id, restricted: account.restricted } : null,
-        ip,
-      ),
-    };
+    const typed = ops as SyncOp[];
+    const results = await applySync(typed, account ? { userId: account.id, restricted: account.restricted } : null, ip);
+    await Promise.all(
+      results.map(async (result, index) => {
+        if (!result.ok || !result.needId) return;
+        const op = typed[index];
+        if (!op) return;
+        if (op.type === "create" && (op.isSos || op.urgency === "critical" || op.urgency === "high")) {
+          await notifyUrgentNeed(result.needId);
+        }
+        if (op.type === "claim" || op.type === "deliver") await notifyRequester(result.needId, op.type);
+      }),
+    );
+    return { results };
   });
 }

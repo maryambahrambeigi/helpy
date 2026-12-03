@@ -5,8 +5,9 @@ import { promisify } from "node:util";
 import { cookies } from "next/headers";
 import type { PoolClient } from "pg";
 import { getPool } from "./db";
+import { signInEmail } from "./email-template";
 import { sessionSecret } from "./session-secret";
-import type { Account, Category, ProfileDelivery, ProfileRequest, Role, Unit } from "./types";
+import type { Account, Category, Lang, ProfileDelivery, ProfileRequest, Role, Unit } from "./types";
 
 const scryptAsync = promisify(scrypt);
 const COOKIE = "helpy_session";
@@ -312,6 +313,13 @@ export async function signIn(input: { email?: unknown; password?: unknown }, ip:
   return { ok: true, account: accountOf(found) };
 }
 
+export async function openSessionForUser(userId: string) {
+  const pool = await getPool();
+  const row = (await pool.query<UserRow>("SELECT * FROM users WHERE id = $1", [userId])).rows[0];
+  if (!row || row.restricted_at) return false;
+  return openSession(row.id);
+}
+
 export async function signOut() {
   const token = await readToken();
   if (token) {
@@ -386,55 +394,53 @@ function codeDigest(email: string, code: string) {
   return createHmac("sha256", secret).update(`code:${email}:${code}`).digest("hex");
 }
 
-export async function requestEmailCode(emailRaw: unknown, consent: boolean) {
+export async function requestEmailCode(emailRaw: unknown, consent: boolean, lang: Lang, ip: string) {
   if (!sessionSecret()) return unavailable();
   const email = emailOf(emailRaw);
   if (!email) return { ok: false as const, error: "bad_email", status: 400 };
-  const pool = await getPool();
-  const since = new Date(Date.now() - WINDOW_MS).toISOString();
-  const recent = await pool.query<{ c: string }>(
-    "SELECT COUNT(*) AS c FROM email_codes WHERE email = $1 AND created_at > $2",
-    [email, since],
-  );
-  if (Number(recent.rows[0]?.c ?? 0) >= 5) return { ok: false as const, error: "rate_limited", status: 429 };
+  const safeIp = clean(ip, 64) || "unknown";
+  if (await tooManyAttempts(`otp:${email}`, safeIp)) return { ok: false as const, error: "rate_limited", status: 429 };
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
   const digest = codeDigest(email, code);
   if (!digest) return unavailable();
+  const pool = await getPool();
   const now = new Date();
+  await recordAttempt(`otp:${email}`, safeIp);
+  await pool.query("DELETE FROM email_codes WHERE email = $1", [email]);
   await pool.query(
     "INSERT INTO email_codes (id, email, code_hash, expires_at, created_at, consent) VALUES ($1, $2, $3, $4, $5, $6)",
     [crypto.randomUUID(), email, digest, new Date(now.getTime() + 10 * 60_000).toISOString(), now.toISOString(), consent],
   );
+  const message = signInEmail(code, lang);
   const apiKey = process.env.RESEND_API_KEY?.trim();
   if (apiKey) {
     const from = process.env.RESEND_FROM?.trim() || "HELPY <onboarding@resend.dev>";
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        from,
-        to: [email],
-        subject: "Your HELPY sign-in code",
-        text: `Your HELPY code is ${code}. It expires in 10 minutes. If you did not ask for it, ignore this message.`,
-      }),
+      body: JSON.stringify({ from, to: [email], subject: message.subject, html: message.html, text: message.text }),
     });
     if (!response.ok) {
       console.error("Resend rejected the sign-in email.");
+      await pool.query("DELETE FROM email_codes WHERE email = $1", [email]);
       return { ok: false as const, error: "auth_failed", status: 502 };
     }
   } else if (process.env.NODE_ENV !== "production") {
     console.info(`HELPY sign-in code for ${email}: ${code}`);
   } else {
+    await pool.query("DELETE FROM email_codes WHERE email = $1", [email]);
     return { ok: false as const, error: "email_not_configured", status: 503 };
   }
   return { ok: true as const, status: 200 };
 }
 
-export async function verifyEmailCode(emailRaw: unknown, codeRaw: unknown): Promise<AuthResult> {
+export async function verifyEmailCode(emailRaw: unknown, codeRaw: unknown, ip = "unknown"): Promise<AuthResult> {
   if (!sessionSecret()) return unavailable();
   const email = emailOf(emailRaw);
   const code = typeof codeRaw === "string" ? codeRaw.replace(/\D/g, "") : "";
+  const safeIp = clean(ip, 64) || "unknown";
   if (!email || code.length !== 6) return { ok: false, error: "code_invalid", status: 401 };
+  if (await tooManyAttempts(`otp-try:${email}`, safeIp)) return { ok: false, error: "rate_limited", status: 429 };
   const digest = codeDigest(email, code);
   if (!digest) return unavailable();
   const pool = await getPool();
@@ -447,7 +453,10 @@ export async function verifyEmailCode(emailRaw: unknown, codeRaw: unknown): Prom
   const left = Buffer.from(digest);
   const right = Buffer.from(row?.code_hash ?? digest.replace(/./g, "0"));
   const match = row && left.length === right.length && timingSafeEqual(left, right);
-  if (!row || !match) return { ok: false, error: "code_invalid", status: 401 };
+  if (!row || !match) {
+    await recordAttempt(`otp-try:${email}`, safeIp);
+    return { ok: false, error: "code_invalid", status: 401 };
+  }
   await pool.query("DELETE FROM email_codes WHERE email = $1", [email]);
   let user = (await pool.query<UserRow>("SELECT * FROM users WHERE email = $1", [email])).rows[0];
   if (!user) {

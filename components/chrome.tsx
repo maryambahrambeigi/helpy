@@ -7,6 +7,7 @@ import { Plus, Search, UserRound, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { AccountSecurity } from "@/components/account-security";
 import { AccountCard, DriverPanel } from "@/components/driver-panel";
 import { useHelpy } from "@/components/helpy-context";
 import { needTitle, placeName } from "@/lib/messages";
@@ -182,6 +183,11 @@ export function MenuDrawer() {
             {hideDemo ? t("showDemo") : t("hideDemo")}
           </Button>
         </div>
+        {account ? (
+          <div className="px-4">
+            <AccountSecurity part="push" />
+          </div>
+        ) : null}
         <DriverPanel />
         <nav className="flex flex-col px-4 pb-6 text-sm font-semibold">
           {staff ? (

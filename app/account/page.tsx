@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { AccountSecurity, signInWithPasskey } from "@/components/account-security";
+import { CodeBoxes } from "@/components/code-boxes";
 import { useHelpy } from "@/components/helpy-context";
 import type { DictKey } from "@/lib/dictionary";
 import { cn } from "@/lib/utils";
@@ -26,7 +28,7 @@ const ERRORS: Record<string, DictKey> = {
 };
 
 export default function AccountPage() {
-  const { t, account, authEnabled, refreshAccount, signOut } = useHelpy();
+  const { t, lang, account, authEnabled, refreshAccount, signOut } = useHelpy();
   const router = useRouter();
   const [mode, setMode] = useState<"in" | "up">("in");
   const [email, setEmail] = useState("");
@@ -34,6 +36,8 @@ export default function AccountPage() {
   const [displayName, setDisplayName] = useState("");
   const [consent, setConsent] = useState(false);
   const [code, setCode] = useState("");
+  const [codeSent, setCodeSent] = useState(false);
+  const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -79,6 +83,7 @@ export default function AccountPage() {
         <Link href="/profile" className={cn(buttonVariants(), "h-12 w-full text-base font-bold")}>
           {t("yourProfile")}
         </Link>
+        <AccountSecurity />
         <Button type="button" variant="outline" className="h-12 w-full bg-white text-base" onClick={() => void signOut()}>
           {t("signOut")}
         </Button>
@@ -118,50 +123,72 @@ export default function AccountPage() {
           className="mt-2 h-12 bg-white"
         />
       </div>
-      <div className="flex gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          className="h-12 flex-1 bg-white"
-          onClick={() =>
-            void fetch("/api/auth/code", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ email, consent }),
-            }).then(async (response) => {
-              const data = (await response.json()) as { error?: string };
-              setError(response.ok ? t("codeSent") : t(ERRORS[data.error ?? ""] ?? "authFailed"));
-            })
-          }
-        >
-          {t("sendCode")}
-        </Button>
-      </div>
-      <div>
-        <Label htmlFor="code">{t("enterCode")}</Label>
-        <Input id="code" dir="ltr" inputMode="numeric" maxLength={6} value={code} onChange={(event) => setCode(event.target.value)} className="mt-2 h-12 bg-white" />
-        <Button
-          type="button"
-          className="mt-2 h-11 w-full"
-          onClick={() =>
-            void fetch("/api/auth/code/verify", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ email, code }),
-            }).then(async (response) => {
-              const data = (await response.json()) as { error?: string };
-              if (!response.ok) {
-                setError(t(ERRORS[data.error ?? ""] ?? "authFailed"));
-                return;
-              }
+      <Button
+        type="button"
+        variant="outline"
+        className="h-12 w-full bg-white"
+        onClick={() =>
+          void fetch("/api/auth/code", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email, consent, lang }),
+          }).then(async (response) => {
+            const data = (await response.json()) as { error?: string };
+            if (!response.ok) {
+              setCodeSent(false);
+              setError(t(ERRORS[data.error ?? ""] ?? "authFailed"));
+              return;
+            }
+            setCode("");
+            setCodeSent(true);
+            setError("");
+            setNotice(t("codeSent"));
+          })
+        }
+      >
+        {t("sendCode")}
+      </Button>
+      {codeSent ? (
+        <div className="space-y-2">
+          <p className="text-sm font-bold">{t("codeDigits")}</p>
+          <p className="text-sm text-muted-foreground">{t("codeHint")}</p>
+          <CodeBoxes
+            value={code}
+            label={t("enterCode")}
+            onChange={setCode}
+            onComplete={(next) =>
+              void fetch("/api/auth/code/verify", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ email, code: next }),
+              }).then(async (response) => {
+                const data = (await response.json()) as { error?: string };
+                if (!response.ok) {
+                  setError(t(ERRORS[data.error ?? ""] ?? "authFailed"));
+                  return;
+                }
+                await refreshAccount();
+                router.push("/profile");
+              })
+            }
+          />
+        </div>
+      ) : null}
+      <Button
+        type="button"
+        variant="outline"
+        className="h-12 w-full bg-white"
+        onClick={() =>
+          void signInWithPasskey()
+            .then(async () => {
               await refreshAccount();
               router.push("/profile");
             })
-          }
-        >
-          {t("emailCode")}
-        </Button>
-      </div>
+            .catch(() => setError(t("passkeyFailed")))
+        }
+      >
+        {t("passkeySignIn")}
+      </Button>
       <div>
         <Label htmlFor="password">{t("password")}</Label>
         <Input
@@ -208,6 +235,7 @@ export default function AccountPage() {
           </p>
         </div>
       ) : null}
+      {notice ? <p className="text-sm">{notice}</p> : null}
       {error ? (
         <p role="alert" className="text-sm font-semibold text-[#E30613]">
           {error}
