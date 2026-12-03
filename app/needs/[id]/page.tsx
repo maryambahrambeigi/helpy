@@ -265,6 +265,7 @@ export default function NeedPage() {
           </p>
         ) : null}
       </div>
+      {need.peopleCount ? <p className="text-sm font-semibold">{tf("peopleLine", { n: fmt(need.peopleCount) })}</p> : null}
       <p className="text-base leading-relaxed">{noteText(need, lang)}</p>
       {need.photo ? (
         // eslint-disable-next-line @next/next/no-img-element

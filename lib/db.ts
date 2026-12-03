@@ -39,6 +39,7 @@ type NeedRow = {
   confirmations: number | string;
   is_demo: boolean | number;
   is_sos: boolean | number;
+  people_count: number | string | null;
   created_at: string | Date;
   updated_at: string | Date;
   has_photo?: boolean | number;
@@ -114,6 +115,34 @@ CREATE INDEX IF NOT EXISTS idx_claims_need ON claims(need_id);
 CREATE INDEX IF NOT EXISTS idx_claims_device ON claims(device_id, status);
 CREATE INDEX IF NOT EXISTS idx_events_created ON events(created_at);
 CREATE INDEX IF NOT EXISTS idx_needs_created ON needs(created_at);
+ALTER TABLE needs ADD COLUMN IF NOT EXISTS people_count INTEGER;
+ALTER TABLE needs ADD COLUMN IF NOT EXISTS reporter_user_id TEXT;
+ALTER TABLE claims ADD COLUMN IF NOT EXISTS user_id TEXT;
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  display_name TEXT,
+  helper_code TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS login_attempts (
+  id TEXT PRIMARY KEY,
+  email TEXT NOT NULL,
+  ip TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_needs_reporter ON needs(reporter_user_id);
+CREATE INDEX IF NOT EXISTS idx_claims_user ON claims(user_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_login_attempts_email ON login_attempts(email, created_at);
+CREATE INDEX IF NOT EXISTS idx_login_attempts_ip ON login_attempts(ip, created_at);
 `;
 
 const globalForDb = globalThis as unknown as { __helpyPool?: Promise<Pool> };
@@ -122,7 +151,7 @@ const NEED_SELECT = `
   SELECT
     id, client_id, category, unit, quantity_needed, quantity_delivered, urgency,
     note_en, note_fa, place_en, place_fa, lat, lng, reporter_name, reporter_phone,
-    confirmations, is_demo, is_sos, created_at, updated_at,
+    confirmations, is_demo, is_sos, people_count, created_at, updated_at,
     (photo IS NOT NULL AND photo <> '') AS has_photo,
     COALESCE((SELECT SUM(quantity) FROM claims WHERE need_id = needs.id AND status = 'claimed'), 0) AS quantity_claimed
   FROM needs
@@ -158,6 +187,7 @@ function mapNeed(row: NeedRow): Need {
     isDemo: flag(row.is_demo),
     isSos: flag(row.is_sos),
     hasPhoto: flag(row.has_photo ?? false),
+    peopleCount: row.people_count == null || row.people_count === "" ? null : Number(row.people_count),
     reporterName: row.reporter_name ? String(row.reporter_name) : null,
     reporterPhone: row.reporter_phone ? String(row.reporter_phone) : null,
     createdAt: iso(row.created_at) ?? "",
@@ -525,7 +555,11 @@ function changed(result: QueryResult) {
   return result.rowCount ?? 0;
 }
 
-async function applyCreate(db: PoolClient, op: Extract<SyncOp, { type: "create" }>): Promise<SyncResult> {
+async function applyCreate(
+  db: PoolClient,
+  op: Extract<SyncOp, { type: "create" }>,
+  userId: string | null,
+): Promise<SyncResult> {
   const existing = await q<{ id: string }>(db, "SELECT id FROM needs WHERE client_id = $1", [op.clientId]);
   if (existing.rows[0]) return { id: op.id, ok: true, needId: String(existing.rows[0].id), already: true };
   const category = inSet(op.category, CATEGORIES);
@@ -542,6 +576,11 @@ async function applyCreate(db: PoolClient, op: Extract<SyncOp, { type: "create" 
   const name = clean(op.reporterName, 60) || null;
   const phone = clean(op.reporterPhone, 24) || null;
   const photo = photoOf(op.photo);
+  let peopleCount: number | null = null;
+  if (op.peopleCount != null) {
+    peopleCount = integer(op.peopleCount, 1, 1_000_000);
+    if (peopleCount == null) fail("bad_quantity");
+  }
   const isSos = Boolean(op.isSos);
   const now = new Date().toISOString();
   const needId = crypto.randomUUID();
@@ -551,8 +590,10 @@ async function applyCreate(db: PoolClient, op: Extract<SyncOp, { type: "create" 
     `INSERT INTO needs (
       id, client_id, category, unit, quantity_needed, quantity_delivered, urgency,
       note_en, note_fa, photo, place_en, place_fa, lat, lng, reporter_name, reporter_phone,
-      confirmations, is_demo, is_sos, created_at, updated_at
-    ) VALUES ($1, $2, $3, $4, $5, 0, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 0, FALSE, $16, $17, $18)`,
+      people_count, reporter_user_id, confirmations, is_demo, is_sos, created_at, updated_at
+    ) VALUES (
+      $1, $2, $3, $4, $5, 0, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, 0, FALSE, $18, $19, $20
+    )`,
     [
       needId,
       op.clientId,
@@ -569,6 +610,8 @@ async function applyCreate(db: PoolClient, op: Extract<SyncOp, { type: "create" 
       lng,
       name,
       phone,
+      peopleCount,
+      userId,
       isSos,
       now,
       now,
@@ -608,7 +651,11 @@ async function applyConfirm(db: PoolClient, op: Extract<SyncOp, { type: "confirm
   return { id: op.id, ok: true, needId: String(need.id), confirmations };
 }
 
-async function applyClaim(db: PoolClient, op: Extract<SyncOp, { type: "claim" }>): Promise<SyncResult> {
+async function applyClaim(
+  db: PoolClient,
+  op: Extract<SyncOp, { type: "claim" }>,
+  userId: string | null,
+): Promise<SyncResult> {
   const existing = await q<{ id: string; need_id: string }>(db, "SELECT id, need_id FROM claims WHERE client_id = $1", [
     op.clientId,
   ]);
@@ -639,9 +686,20 @@ async function applyClaim(db: PoolClient, op: Extract<SyncOp, { type: "claim" }>
   await q(
     db,
     `INSERT INTO claims (
-      id, client_id, need_id, device_id, volunteer_name, phone, quantity, status, note, created_at, delivered_at
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'claimed', $8, $9, NULL)`,
-    [claimId, op.clientId, need.id, deviceId, name, clean(op.phone, 24) || null, quantity, clean(op.note, 180) || null, now],
+      id, client_id, need_id, device_id, volunteer_name, phone, quantity, status, note, created_at, delivered_at, user_id
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'claimed', $8, $9, NULL, $10)`,
+    [
+      claimId,
+      op.clientId,
+      need.id,
+      deviceId,
+      name,
+      clean(op.phone, 24) || null,
+      quantity,
+      clean(op.note, 180) || null,
+      now,
+      userId,
+    ],
   );
   await q(db, "UPDATE needs SET updated_at = $1 WHERE id = $2", [now, need.id]);
   await insertEvent(
@@ -701,14 +759,14 @@ async function applyDeliver(db: PoolClient, op: Extract<SyncOp, { type: "deliver
   return { id: op.id, ok: true, claimId: String(claim.id), needId: String(need.id) };
 }
 
-async function applyOne(op: SyncOp): Promise<SyncResult> {
+async function applyOne(op: SyncOp, userId: string | null): Promise<SyncResult> {
   if (!op || typeof op !== "object" || typeof op.type !== "string" || typeof op.id !== "string") fail("invalid");
   idOf(op.id);
   if ("clientId" in op && op.clientId) idOf(op.clientId);
   return withTx(async (db) => {
-    if (op.type === "create") return applyCreate(db, op);
+    if (op.type === "create") return applyCreate(db, op, userId);
     if (op.type === "confirm") return applyConfirm(db, op);
-    if (op.type === "claim") return applyClaim(db, op);
+    if (op.type === "claim") return applyClaim(db, op, userId);
     if (op.type === "deliver") return applyDeliver(db, op);
     fail("invalid");
   });
@@ -716,11 +774,11 @@ async function applyOne(op: SyncOp): Promise<SyncResult> {
 
 const KNOWN = new Set(["not_found", "too_much", "invalid", "not_your_claim", "photo_too_large", "bad_quantity", "database_not_configured"]);
 
-export async function applySync(ops: SyncOp[]): Promise<SyncResult[]> {
+export async function applySync(ops: SyncOp[], userId: string | null = null): Promise<SyncResult[]> {
   const results: SyncResult[] = [];
   for (const op of ops) {
     try {
-      results.push(await applyOne(op));
+      results.push(await applyOne(op, userId));
     } catch (error) {
       const message = error instanceof Error ? error.message : "invalid";
       if (message === "database_not_configured") throw error;

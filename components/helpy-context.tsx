@@ -6,7 +6,7 @@ import { dictionary, type DictKey } from "@/lib/dictionary";
 import { getDeviceId } from "@/lib/device";
 import { formatNumber } from "@/lib/format";
 import { flushQueue, listQueue, sendOp, type QueueItem } from "@/lib/queue";
-import type { Lang, Need, SyncOp } from "@/lib/types";
+import type { Account, Lang, Need, SyncOp } from "@/lib/types";
 
 type HelpyContextValue = {
   lang: Lang;
@@ -32,6 +32,10 @@ type HelpyContextValue = {
   searchOpen: boolean;
   setSearchOpen: (open: boolean) => void;
   deviceId: () => string;
+  account: Account | null;
+  authEnabled: boolean;
+  refreshAccount: () => Promise<void>;
+  signOut: () => Promise<void>;
 };
 
 const HelpyContext = createContext<HelpyContextValue | null>(null);
@@ -71,6 +75,7 @@ function pendingNeed(item: QueueItem): Need | null {
     isDemo: false,
     isSos: op.isSos,
     hasPhoto: Boolean(op.photo),
+    peopleCount: op.peopleCount,
     reporterName: op.reporterName,
     reporterPhone: op.reporterPhone,
     createdAt: item.createdAt,
@@ -100,6 +105,8 @@ export function HelpyProvider({ children }: { children: React.ReactNode }) {
   const [stale, setStale] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [account, setAccount] = useState<Account | null>(null);
+  const [authEnabled, setAuthEnabled] = useState(true);
 
   const t = useCallback((key: DictKey) => dictionary[lang][key], [lang]);
   const tf = useCallback(
@@ -119,7 +126,17 @@ export function HelpyProvider({ children }: { children: React.ReactNode }) {
   const refresh = useCallback(async () => {
     try {
       const response = await fetch("/api/needs", { cache: "no-store" });
-      if (!response.ok) throw new Error("bad");
+      if (!response.ok) {
+        if (navigator.onLine) {
+          setOffline(false);
+          setStale(false);
+          const cached = readCachedNeeds();
+          if (cached.length > 0) setNeeds(cached);
+          setError(cached.length === 0);
+          return;
+        }
+        throw new Error("bad");
+      }
       const data = (await response.json()) as { needs: Need[] };
       setNeeds(data.needs);
       setOffline(false);
@@ -147,6 +164,30 @@ export function HelpyProvider({ children }: { children: React.ReactNode }) {
     await refresh();
     if (result.sent > 0) toast.success(dictionary[lang].synced);
   }, [lang, refresh, reloadQueue]);
+
+  const refreshAccount = useCallback(async () => {
+    try {
+      const response = await fetch("/api/auth/me", { cache: "no-store" });
+      if (!response.ok) {
+        setAccount(null);
+        return;
+      }
+      const data = (await response.json()) as { account: Account | null; authEnabled?: boolean };
+      setAccount(data.account ?? null);
+      setAuthEnabled(data.authEnabled !== false);
+    } catch {
+      setAccount(null);
+    }
+  }, []);
+
+  const signOut = useCallback(async () => {
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } catch {
+      // Clearing the local session still drops the name from this screen.
+    }
+    setAccount(null);
+  }, []);
 
   const submit = useCallback(
     async (op: SyncOp) => {
@@ -185,6 +226,7 @@ export function HelpyProvider({ children }: { children: React.ReactNode }) {
     const kick = window.setTimeout(() => {
       void refresh();
       void reloadQueue();
+      void refreshAccount();
     }, 0);
     const timer = window.setInterval(() => {
       if (document.hidden) return;
@@ -201,7 +243,7 @@ export function HelpyProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };
-  }, [flush, queue.length, refresh, reloadQueue]);
+  }, [flush, queue.length, refresh, refreshAccount, reloadQueue]);
 
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
@@ -264,6 +306,10 @@ export function HelpyProvider({ children }: { children: React.ReactNode }) {
       searchOpen,
       setSearchOpen,
       deviceId: getDeviceId,
+      account,
+      authEnabled,
+      refreshAccount,
+      signOut,
     }),
     [
       lang,
@@ -284,6 +330,10 @@ export function HelpyProvider({ children }: { children: React.ReactNode }) {
       setVolunteerName,
       menuOpen,
       searchOpen,
+      account,
+      authEnabled,
+      refreshAccount,
+      signOut,
     ],
   );
 

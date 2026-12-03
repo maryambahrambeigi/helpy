@@ -96,6 +96,7 @@ To install HELPY on a phone, open the Render URL in the browser and use **Add to
 | Variable | Required | Meaning |
 | --- | --- | --- |
 | `DATABASE_URL` | Yes | Neon (or any Postgres) connection string. SSL is used for Neon hosts and whenever `sslmode=require`. |
+| `SESSION_SECRET` | Yes, for sign-in | Long random string that signs the login cookie. The map and anonymous requests work without it. Sign-in stays off, and the server logs a clear error, until it is set. `render.yaml` asks Render to generate one for a new Blueprint. A service that already exists does not pick that up on its own: open the helpy service, go to Environment, add `SESSION_SECRET`, and save so it redeploys. |
 | `SEED_DEMO` | No | `true` inserts the labeled demo scenario into an empty database. Anything else, including unset, does not. |
 | `PORT` | Set by Render | Port the web process binds to. Local `npm start` uses 4179 when this is unset. |
 

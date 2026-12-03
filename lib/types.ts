@@ -49,11 +49,43 @@ export type Need = {
   isDemo: boolean;
   isSos: boolean;
   hasPhoto: boolean;
+  peopleCount: number | null;
   reporterName: string | null;
   reporterPhone: string | null;
   createdAt: string;
   updatedAt: string;
   pending?: boolean;
+};
+
+export type Account = {
+  id: string;
+  email: string;
+  displayName: string | null;
+  helperCode: string;
+};
+
+export type ProfileRequest = {
+  id: string;
+  category: Category;
+  unit: Unit;
+  quantityNeeded: number;
+  quantityDelivered: number;
+  placeEn: string;
+  placeFa: string;
+  peopleCount: number | null;
+  isSos: boolean;
+  createdAt: string;
+};
+
+export type ProfileDelivery = {
+  id: string;
+  needId: string;
+  placeEn: string;
+  placeFa: string;
+  quantity: number;
+  unit: Unit;
+  category: Category;
+  deliveredAt: string;
 };
 
 export type Claim = {
@@ -101,6 +133,7 @@ export type SyncOp =
       lng: number;
       reporterName: string | null;
       reporterPhone: string | null;
+      peopleCount: number | null;
       isSos: boolean;
     }
   | {

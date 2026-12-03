@@ -5,6 +5,8 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { LocationField, type LocationValue } from "@/components/location-field";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { explainError, useHelpy } from "@/components/helpy-context";
 import { cn } from "@/lib/utils";
@@ -14,6 +16,7 @@ export default function SosPage() {
   const { t, submit } = useHelpy();
   const [location, setLocation] = useState<LocationValue | null>(null);
   const [note, setNote] = useState("");
+  const [people, setPeople] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ queued: boolean; href: string } | null>(null);
@@ -21,6 +24,11 @@ export default function SosPage() {
   async function send() {
     if (!location) {
       setError(t("pickPlace"));
+      return;
+    }
+    const peopleCount = people === "" ? null : Number(people);
+    if (peopleCount != null && (!Number.isInteger(peopleCount) || peopleCount < 1)) {
+      setError(t("badPeople"));
       return;
     }
     setBusy(true);
@@ -42,6 +50,7 @@ export default function SosPage() {
       lng: location.lng,
       reporterName: null,
       reporterPhone: null,
+      peopleCount,
       isSos: true,
     };
     try {
@@ -84,6 +93,18 @@ export default function SosPage() {
       </div>
       <p className="text-sm font-bold">{t("sosPlace")}</p>
       <LocationField value={location} onChange={setLocation} />
+      <div>
+        <Label htmlFor="sos-people">
+          {t("people")} <span className="font-normal text-muted-foreground">({t("optional")})</span>
+        </Label>
+        <Input
+          id="sos-people"
+          inputMode="numeric"
+          className="mt-2 h-12 bg-white text-center text-lg font-bold"
+          value={people}
+          onChange={(event) => setPeople(event.target.value.replace(/[^\d]/g, "").slice(0, 7))}
+        />
+      </div>
       <Textarea maxLength={280} value={note} placeholder={t("sosDefaultNote")} onChange={(event) => setNote(event.target.value)} className="bg-white" />
       {error ? <p className="text-sm font-semibold text-[#E30613]">{error}</p> : null}
       <Button type="submit" disabled={busy} className="h-12 w-full text-base font-bold">

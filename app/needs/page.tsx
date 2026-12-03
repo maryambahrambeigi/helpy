@@ -44,7 +44,7 @@ export default function NeedsPage() {
           <h2 className="text-xl font-extrabold">{t("availableCargo")}</h2>
           <p className="text-sm text-muted-foreground">{t("availablePageHint")}</p>
         </div>
-        <Link href="/map" className="rounded-full bg-white px-3 py-2 text-sm font-bold shadow-sm">
+        <Link href="/" className="rounded-full bg-white px-3 py-2 text-sm font-bold shadow-sm">
           {t("viewMap")}
         </Link>
       </div>

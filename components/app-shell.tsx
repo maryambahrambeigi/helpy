@@ -18,7 +18,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
 function Frame({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const fill = pathname === "/map";
+  const fill = pathname === "/" || pathname === "/map";
+  const hideFab = fill || pathname === "/report" || pathname === "/sos" || pathname === "/account" || pathname === "/profile" || pathname === "/privacy";
   return (
     <div className="app-frame">
       <Header />
@@ -26,7 +27,7 @@ function Frame({ children }: { children: React.ReactNode }) {
       <StatusBanners />
       <main className={fill ? "app-fill" : "app-scroll"}>{children}</main>
       <SearchPanel />
-      <EmergencyFab />
+      {hideFab ? null : <EmergencyFab />}
       <MenuDrawer />
       <Toaster />
     </div>

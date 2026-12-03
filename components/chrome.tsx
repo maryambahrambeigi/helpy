@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { BarChart3, ClipboardPlus, Map as MapIcon, Menu, MessageSquare, Package, Plus, Search, Truck, X } from "lucide-react";
+import { Plus, Search, UserRound, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { AccountCard, DriverPanel } from "@/components/driver-panel";
 import { useHelpy } from "@/components/helpy-context";
 import { needTitle, placeName } from "@/lib/messages";
 import { urgencyRank } from "@/lib/logic";
@@ -42,7 +43,10 @@ export function StatusBanners() {
 export function Header() {
   const { t, setMenuOpen, menuOpen, searchOpen, setSearchOpen } = useHelpy();
   return (
-    <header className="z-30 grid h-14 shrink-0 grid-cols-[44px_1fr_44px] items-center bg-primary px-1 text-primary-foreground pt-[env(safe-area-inset-top)]">
+    <header
+      className="z-30 grid h-14 shrink-0 grid-cols-[44px_1fr_44px] items-center bg-primary px-1 text-primary-foreground pt-[env(safe-area-inset-top)]"
+      style={{ viewTransitionName: "site-header" }}
+    >
       <button
         type="button"
         className="grid size-11 place-items-center rounded-full active:bg-white/15"
@@ -61,14 +65,14 @@ export function Header() {
       <button
         type="button"
         className="grid size-11 place-items-center rounded-full active:bg-white/15"
-        aria-label={t("menu")}
+        aria-label={t("accountMenu")}
         aria-expanded={menuOpen}
         onClick={() => {
           setSearchOpen(false);
           setMenuOpen(!menuOpen);
         }}
       >
-        <Menu />
+        <UserRound />
       </button>
     </header>
   );
@@ -124,27 +128,20 @@ export function SearchPanel() {
   );
 }
 
-const MENU_LINKS = [
-  { href: "/map", key: "viewMap", icon: MapIcon },
-  { href: "/needs", key: "availableCargo", icon: Package },
-  { href: "/load", key: "loadCargo", icon: Truck },
-  { href: "/unload", key: "unloadCargo", icon: Truck },
-  { href: "/report", key: "cargoReport", icon: ClipboardPlus },
-  { href: "/messages", key: "messages", icon: MessageSquare },
-  { href: "/status", key: "statusReport", icon: BarChart3 },
-] as const;
-
 export function MenuDrawer() {
   const { t, lang, setLang, menuOpen, setMenuOpen } = useHelpy();
   return (
     <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
-      <SheetContent side={lang === "fa" ? "left" : "right"} className="w-[min(100%,20rem)] overflow-y-auto bg-[#f6f3ee]">
+      <SheetContent closeLabel={t("close")} side={lang === "fa" ? "left" : "right"} className="w-[min(100%,24rem)] overflow-y-auto bg-[#f6f3ee] sm:max-w-[24rem]">
         <SheetHeader>
           <SheetTitle className="text-lg font-extrabold tracking-[0.14em]">
             <span dir="ltr">HELPY</span>
           </SheetTitle>
-          <SheetDescription>{t("about")}</SheetDescription>
+          <SheetDescription>{t("accountMenu")}</SheetDescription>
         </SheetHeader>
+        <div className="px-4">
+          <AccountCard />
+        </div>
         <div className="px-4">
           <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted-foreground">{t("language")}</p>
           <div className="grid grid-cols-2 gap-2">
@@ -156,20 +153,8 @@ export function MenuDrawer() {
             </Button>
           </div>
         </div>
-        <nav className="mt-2 flex flex-col px-2">
-          {MENU_LINKS.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className="flex items-center gap-3 rounded-xl px-3 py-3 text-base font-semibold active:bg-black/5"
-              onClick={() => setMenuOpen(false)}
-            >
-              <item.icon className="size-5 text-primary" />
-              {t(item.key)}
-            </Link>
-          ))}
-        </nav>
-        <div className="mt-auto space-y-3 px-4 pb-6 pt-4 text-sm leading-relaxed text-muted-foreground">
+        <DriverPanel />
+        <div className="mt-auto space-y-3 px-4 pb-6 pt-2 text-sm leading-relaxed text-muted-foreground">
           <p>{t("aboutBody")}</p>
           <p>{t("installHint")}</p>
         </div>

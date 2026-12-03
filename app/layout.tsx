@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { Outfit, Vazirmatn } from "next/font/google";
 import { AppShell } from "@/components/app-shell";
+import { sessionSecret } from "@/lib/session-secret";
 import "./globals.css";
 
 const outfit = Outfit({
@@ -45,6 +46,7 @@ export const viewport: Viewport = {
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
+  sessionSecret();
   return (
     <html lang="en" dir="ltr" suppressHydrationWarning className={`${outfit.variable} ${vazir.variable} h-full antialiased`}>
       <head>

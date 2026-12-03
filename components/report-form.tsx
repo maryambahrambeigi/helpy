@@ -29,7 +29,7 @@ async function compressPhoto(file: File) {
 }
 
 export function ReportForm() {
-  const { t, lang, submit, setVolunteerName, volunteerName } = useHelpy();
+  const { t, lang, submit, setVolunteerName, volunteerName, account } = useHelpy();
   const [category, setCategory] = useState<Category | null>(null);
   const [unit, setUnit] = useState<Unit>("blankets");
   const [quantity, setQuantity] = useState(10);
@@ -37,6 +37,7 @@ export function ReportForm() {
   const [urgency, setUrgency] = useState<Urgency>("high");
   const [location, setLocation] = useState<LocationValue | null>(null);
   const [note, setNote] = useState("");
+  const [people, setPeople] = useState("");
   const [photo, setPhoto] = useState<string | null>(null);
   const [contactOpen, setContactOpen] = useState(false);
   const [name, setName] = useState<string | null>(null);
@@ -81,6 +82,11 @@ export function ReportForm() {
       setError(t("badQuantity"));
       return;
     }
+    const peopleCount = Number(people);
+    if (!Number.isInteger(peopleCount) || peopleCount < 1) {
+      setError(t("badPeople"));
+      return;
+    }
     setBusy(true);
     setError("");
     const clientId = crypto.randomUUID();
@@ -100,6 +106,7 @@ export function ReportForm() {
       lng: location.lng,
       reporterName: shownName.trim() || null,
       reporterPhone: phone.trim() || null,
+      peopleCount,
       isSos: false,
     };
     try {
@@ -144,8 +151,8 @@ export function ReportForm() {
       }}
     >
       <div>
-        <h2 className="text-xl font-extrabold">{t("cargoReport")}</h2>
-        <p className="text-sm text-muted-foreground">{t("reportPageHint")}</p>
+        <h2 className="text-xl font-extrabold">{t("requestHelp")}</h2>
+        <p className="text-sm text-muted-foreground">{account ? t("linkedAccount") : t("anonymousOk")}</p>
       </div>
       <fieldset>
         <legend className="mb-2 text-sm font-bold">{t("category")}</legend>
@@ -248,6 +255,16 @@ export function ReportForm() {
       </fieldset>
       <LocationField value={location} onChange={setLocation} />
       <div>
+        <Label htmlFor="people">{t("people")}</Label>
+        <Input
+          id="people"
+          inputMode="numeric"
+          className="mt-2 h-12 bg-white text-center text-lg font-bold"
+          value={people}
+          onChange={(event) => setPeople(event.target.value.replace(/[^\d]/g, "").slice(0, 7))}
+        />
+      </div>
+      <div>
         <Label htmlFor="note">{t("note")}</Label>
         <Textarea
           id="note"
@@ -259,7 +276,9 @@ export function ReportForm() {
         />
       </div>
       <div>
-        <Label htmlFor="photo">{t("photo")}</Label>
+        <Label htmlFor="photo">
+          {t("photo")} <span className="font-normal text-muted-foreground">({t("optional")})</span>
+        </Label>
         <Input
           id="photo"
           type="file"
