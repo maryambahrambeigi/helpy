@@ -30,7 +30,7 @@ function MapScreen() {
     <div className="relative h-full">
       <MapView needs={needs} selectedId={selectedId} onSelect={onSelect} focusId={focusId} />
       <div className="absolute start-3 top-24 z-[500] flex overflow-hidden rounded-full bg-white text-sm font-bold shadow">
-        <span className="bg-[#1c1917] px-3 py-2 text-white">{t("viewMap")}</span>
+        <span className="bg-primary px-3 py-2 text-primary-foreground">{t("viewMap")}</span>
         <Link href="/needs" className="px-3 py-2">
           {t("viewList")}
         </Link>
@@ -67,7 +67,7 @@ function MapScreen() {
         <div className="absolute inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-[500] flex gap-2">
           <Link
             href="/report"
-            className="flex h-14 flex-1 items-center justify-center rounded-full bg-primary px-4 text-base font-extrabold text-white shadow-[0_10px_24px_rgba(227,6,19,0.35)]"
+            className="flex h-14 flex-1 items-center justify-center rounded-full bg-primary px-4 text-base font-extrabold text-primary-foreground shadow-[0_10px_24px_rgba(159,18,57,0.35)]"
           >
             {t("requestHelp")}
           </Link>

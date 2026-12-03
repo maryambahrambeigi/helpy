@@ -96,8 +96,12 @@ To install HELPY on a phone, open the Render URL in the browser and use **Add to
 | Variable | Required | Meaning |
 | --- | --- | --- |
 | `DATABASE_URL` | Yes | Neon (or any Postgres) connection string. SSL is used for Neon hosts and whenever `sslmode=require`. |
-| `SESSION_SECRET` | Yes, for sign-in | Long random string that signs the login cookie. The map and anonymous requests work without it. Sign-in stays off, and the server logs a clear error, until it is set. `render.yaml` asks Render to generate one for a new Blueprint. A service that already exists does not pick that up on its own: open the helpy service, go to Environment, add `SESSION_SECRET`, and save so it redeploys. |
-| `SEED_DEMO` | No | `true` inserts the labeled demo scenario into an empty database. Anything else, including unset, does not. |
+| `SESSION_SECRET` | Yes, for sign-in | Long random string that signs the login cookie. The map and anonymous requests work without it. Sign-in stays off, and the server logs a clear error, until it is set. |
+| `SEED_DEMO` | No | Anything other than `false` inserts the central-Italy demo once, and only if no demo rows exist. Real reports are not deleted. |
+| `ADMIN_EMAILS` | For the first admin | Comma-separated emails. Matching accounts become admins. |
+| `RESEND_API_KEY` | No | If set, one-time sign-in codes are emailed. Without it, email and password still work. In development only, the code is printed in the server log. |
+| `RESEND_FROM` | No | From address for those emails. |
+| `CONTACT_EMAIL` | No | Shown on the privacy and terms pages. |
 | `PORT` | Set by Render | Port the web process binds to. Local `npm start` uses 4179 when this is unset. |
 
 ## Stack

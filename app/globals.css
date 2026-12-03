@@ -56,7 +56,7 @@
   --card-foreground: #1c1917;
   --popover: #ffffff;
   --popover-foreground: #1c1917;
-  --primary: #e30613;
+  --primary: #9f1239;
   --primary-foreground: #ffffff;
   --secondary: #fff7ed;
   --secondary-foreground: #1c1917;
@@ -85,24 +85,25 @@
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
+  color-scheme: dark;
+  --background: #141210;
+  --foreground: #f6f1ea;
+  --card: #221e1b;
+  --card-foreground: #f6f1ea;
+  --popover: #221e1b;
+  --popover-foreground: #f6f1ea;
+  --primary: #9f1239;
+  --primary-foreground: #ffffff;
+  --secondary: #2c2622;
+  --secondary-foreground: #f6f1ea;
+  --muted: #2c2622;
+  --muted-foreground: #d6cdc2;
+  --accent: #3f1d28;
+  --accent-foreground: #ffe4e6;
+  --destructive: #fb7185;
+  --border: #3f3832;
+  --input: #3f3832;
+  --ring: #fb7185;
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
@@ -126,11 +127,15 @@
     color-scheme: light;
     @apply font-sans;
   }
+  html.dark {
+    color-scheme: dark;
+  }
   html[lang="fa"] {
     --font-active: var(--font-vazir), var(--font-outfit), sans-serif;
   }
   body {
-    @apply bg-[#d9d3c8] text-foreground;
+    background: var(--background);
+    color: var(--foreground);
     min-height: 100%;
   }
 }
@@ -278,4 +283,9 @@
     left: max(0px, calc(50vw - 240px)) !important;
     right: auto !important;
   }
+}
+
+.dark .bg-white {
+  background-color: var(--card);
+  color: var(--card-foreground);
 }

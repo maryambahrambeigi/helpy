@@ -1,4 +1,5 @@
 import { connection } from "next/server";
+import { currentAccount } from "@/lib/auth";
 import { getNeed } from "@/lib/db";
 import { json } from "@/lib/http";
 
@@ -7,7 +8,8 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   const { id } = await context.params;
   const deviceId = request.headers.get("x-device-id") ?? "";
   try {
-    const need = await getNeed(id, deviceId);
+    const account = await currentAccount();
+    const need = await getNeed(id, { deviceId, userId: account?.id ?? null, role: account?.role ?? null });
     if (!need) return json({ error: "not_found" }, 404);
     return json({ need });
   } catch (error) {

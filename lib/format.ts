@@ -21,25 +21,35 @@ export function haversineKm(lat1: number, lng1: number, lat2: number, lng2: numb
 export function formatDistance(km: number, lang: Lang) {
   if (km < 1) {
     const meters = Math.max(1, Math.round(km * 1000));
-    return lang === "fa" ? `${formatNumber(meters, lang)} متر` : `${meters} m`;
+    if (lang === "fa") return `${formatNumber(meters, lang)} متر`;
+    if (lang === "it") return `${meters} m`;
+    return `${meters} m`;
   }
   const rounded = km < 10 ? Math.round(km * 10) / 10 : Math.round(km);
-  return lang === "fa" ? `${formatNumber(rounded, lang)} کیلومتر` : `${rounded} km`;
+  if (lang === "fa") return `${formatNumber(rounded, lang)} کیلومتر`;
+  if (lang === "it") return `${rounded} km`;
+  return `${rounded} km`;
 }
 
 export function timeAgo(iso: string, lang: Lang) {
   const seconds = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
-  if (seconds < 45) return lang === "fa" ? "همین حالا" : "just now";
+  if (seconds < 45) return lang === "fa" ? "همین حالا" : lang === "it" ? "adesso" : "just now";
   const minutes = Math.round(seconds / 60);
   if (minutes < 60) {
-    return lang === "fa" ? `${formatNumber(minutes, lang)} دقیقه پیش` : `${minutes}m ago`;
+    if (lang === "fa") return `${formatNumber(minutes, lang)} دقیقه پیش`;
+    if (lang === "it") return `${minutes} min fa`;
+    return `${minutes}m ago`;
   }
   const hours = Math.round(minutes / 60);
   if (hours < 36) {
-    return lang === "fa" ? `${formatNumber(hours, lang)} ساعت پیش` : `${hours}h ago`;
+    if (lang === "fa") return `${formatNumber(hours, lang)} ساعت پیش`;
+    if (lang === "it") return `${hours} h fa`;
+    return `${hours}h ago`;
   }
   const days = Math.round(hours / 24);
-  return lang === "fa" ? `${formatNumber(days, lang)} روز پیش` : `${days}d ago`;
+  if (lang === "fa") return `${formatNumber(days, lang)} روز پیش`;
+  if (lang === "it") return `${days} g fa`;
+  return `${days}d ago`;
 }
 
 export function urgencyColor(urgency: string, sos = false) {

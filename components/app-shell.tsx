@@ -3,7 +3,7 @@
 import { Suspense } from "react";
 import { usePathname } from "next/navigation";
 import { Toaster } from "@/components/ui/sonner";
-import { DemoBanner, EmergencyFab, Header, MenuDrawer, SearchPanel, StatusBanners } from "@/components/chrome";
+import { DemoBanner, EmergencyFab, Header, MenuDrawer, SafetyBanner, SearchPanel, StatusBanners } from "@/components/chrome";
 import { HelpyProvider } from "@/components/helpy-context";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -19,13 +19,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 function Frame({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const fill = pathname === "/" || pathname === "/map";
-  const hideFab = fill || pathname === "/report" || pathname === "/sos" || pathname === "/account" || pathname === "/profile" || pathname === "/privacy";
+  const hideFab =
+    fill ||
+    ["/report", "/sos", "/account", "/profile", "/privacy", "/terms", "/moderate", "/pledge"].includes(pathname) ||
+    pathname.startsWith("/needs/");
   return (
     <div className="app-frame">
+      <a href="#helpy-main" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-background focus:p-2">
+        Skip
+      </a>
       <Header />
+      <SafetyBanner />
       <DemoBanner />
       <StatusBanners />
-      <main className={fill ? "app-fill" : "app-scroll"}>{children}</main>
+      <main id="helpy-main" className={fill ? "app-fill" : "app-scroll"}>{children}</main>
       <SearchPanel />
       {hideFab ? null : <EmergencyFab />}
       <MenuDrawer />

@@ -13,6 +13,7 @@ export default function ProfilePage() {
   const [requests, setRequests] = useState<ProfileRequest[]>([]);
   const [deliveries, setDeliveries] = useState<ProfileDelivery[]>([]);
   const [loading, setLoading] = useState(true);
+  const [appeal, setAppeal] = useState("");
 
   useEffect(() => {
     if (!account) {
@@ -111,6 +112,58 @@ export default function ProfilePage() {
           ))}
         </ul>
       </section>
+      {account.restricted ? <p className="rounded-2xl bg-card p-3 text-sm">{t("restricted")} {account.restrictionReason}</p> : null}
+      <form
+        className="space-y-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void fetch("/api/appeals", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ message: appeal }),
+          }).then((response) => {
+            if (response.ok) setAppeal("");
+          });
+        }}
+      >
+        <label className="text-sm font-bold" htmlFor="appeal">
+          {t("appeal")}
+        </label>
+        <textarea id="appeal" className="min-h-20 w-full rounded-xl border bg-card p-3 text-sm" value={appeal} onChange={(event) => setAppeal(event.target.value)} placeholder={t("appealHint")} />
+        <Button type="submit" variant="outline" className="h-11 w-full bg-white">
+          {t("appeal")}
+        </Button>
+      </form>
+      <Button
+        type="button"
+        variant="outline"
+        className="h-12 w-full bg-white"
+        onClick={() =>
+          void fetch("/api/account/export").then(async (response) => {
+            if (!response.ok) return;
+            const blob = await response.blob();
+            const url = URL.createObjectURL(blob);
+            const anchor = document.createElement("a");
+            anchor.href = url;
+            anchor.download = "helpy-data.json";
+            anchor.click();
+            URL.revokeObjectURL(url);
+          })
+        }
+      >
+        {t("downloadData")}
+      </Button>
+      <Button
+        type="button"
+        variant="outline"
+        className="h-12 w-full bg-white"
+        onClick={() => {
+          if (!window.confirm(t("deleteConfirm"))) return;
+          void fetch("/api/account/delete", { method: "POST" }).then(() => signOut());
+        }}
+      >
+        {t("deleteAccount")}
+      </Button>
       <Button type="button" variant="outline" className="h-12 w-full bg-white text-base" onClick={() => void signOut()}>
         {t("signOut")}
       </Button>

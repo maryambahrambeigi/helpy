@@ -1,13 +1,13 @@
 {
   "name": "HELPY — disaster aid coordination",
   "short_name": "HELPY",
-  "description": "Report a need, claim a load, and deliver aid once.",
+  "description": "Prototype for coordinating disaster aid in Italy.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#f6f3ee",
-  "theme_color": "#e30613",
+  "theme_color": "#9f1239",
   "lang": "en",
   "dir": "auto",
   "icons": [

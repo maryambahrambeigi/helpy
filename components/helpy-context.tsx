@@ -23,7 +23,7 @@ type HelpyContextValue = {
   refresh: () => Promise<void>;
   queue: QueueItem[];
   queueCount: number;
-  submit: (op: SyncOp) => Promise<{ queued: boolean; needId?: string; claimId?: string }>;
+  submit: (op: SyncOp) => Promise<{ queued: boolean; needId?: string; claimId?: string; similarNeedId?: string }>;
   flush: () => Promise<void>;
   volunteerName: string;
   setVolunteerName: (name: string) => void;
@@ -31,6 +31,8 @@ type HelpyContextValue = {
   setMenuOpen: (open: boolean) => void;
   searchOpen: boolean;
   setSearchOpen: (open: boolean) => void;
+  hideDemo: boolean;
+  setHideDemo: (hide: boolean) => void;
   deviceId: () => string;
   account: Account | null;
   authEnabled: boolean;
@@ -66,8 +68,10 @@ function pendingNeed(item: QueueItem): Need | null {
     quantityClaimed: 0,
     urgency: op.isSos ? "critical" : op.urgency,
     noteEn: op.note,
+    noteIt: op.note,
     noteFa: op.note,
     placeEn: op.placeEn,
+    placeIt: op.placeIt,
     placeFa: op.placeFa,
     lat: op.lat,
     lng: op.lng,
@@ -91,6 +95,9 @@ export function explainError(error: unknown, t: (key: DictKey) => string) {
   if (code === "bad_quantity") return t("badQuantity");
   if (code === "not_found") return t("notFound");
   if (code === "photo_too_large") return t("photoError");
+  if (code === "consent_required") return t("consentRequired");
+  if (code === "rate_limited") return t("rateLimited");
+  if (code === "restricted") return t("restricted");
   return t("couldNotSend");
 }
 
@@ -105,6 +112,7 @@ export function HelpyProvider({ children }: { children: React.ReactNode }) {
   const [stale, setStale] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [hideDemo, setHideDemoState] = useState(false);
   const [account, setAccount] = useState<Account | null>(null);
   const [authEnabled, setAuthEnabled] = useState(true);
 
@@ -198,6 +206,7 @@ export function HelpyProvider({ children }: { children: React.ReactNode }) {
         queued: outcome.queued,
         needId: outcome.result?.needId,
         claimId: outcome.result?.claimId,
+        similarNeedId: outcome.result?.similarNeedId,
       };
     },
     [refresh, reloadQueue],
@@ -207,7 +216,13 @@ export function HelpyProvider({ children }: { children: React.ReactNode }) {
     // First paint must match the server. Saved language and the offline list are applied after mount.
     /* eslint-disable react-hooks/set-state-in-effect */
     const stored = localStorage.getItem("helpy-lang");
-    if (stored === "fa" || stored === "en") setLangState(stored);
+    if (stored === "fa" || stored === "it" || stored === "en") setLangState(stored);
+    else {
+      const nav = navigator.language.toLowerCase();
+      if (nav.startsWith("fa")) setLangState("fa");
+      else if (nav.startsWith("it")) setLangState("it");
+    }
+    setHideDemoState(localStorage.getItem("helpy-hide-demo") === "1");
     setVolunteerNameState(localStorage.getItem("helpy-name") ?? "");
     const cached = readCachedNeeds();
     if (cached.length > 0) {
@@ -266,6 +281,11 @@ export function HelpyProvider({ children }: { children: React.ReactNode }) {
     setLangState(next);
   }, []);
 
+  const setHideDemo = useCallback((hide: boolean) => {
+    localStorage.setItem("helpy-hide-demo", hide ? "1" : "0");
+    setHideDemoState(hide);
+  }, []);
+
   const setVolunteerName = useCallback((name: string) => {
     localStorage.setItem("helpy-name", name);
     setVolunteerNameState(name);
@@ -278,8 +298,8 @@ export function HelpyProvider({ children }: { children: React.ReactNode }) {
       if (!need || known.has(need.clientId)) return [];
       return [need];
     });
-    return [...pending, ...needs];
-  }, [needs, queue]);
+    return [...pending, ...needs].filter((need) => (hideDemo ? !need.isDemo : true));
+  }, [hideDemo, needs, queue]);
 
   const value = useMemo<HelpyContextValue>(
     () => ({
@@ -306,6 +326,8 @@ export function HelpyProvider({ children }: { children: React.ReactNode }) {
       searchOpen,
       setSearchOpen,
       deviceId: getDeviceId,
+      hideDemo,
+      setHideDemo,
       account,
       authEnabled,
       refreshAccount,
@@ -330,6 +352,8 @@ export function HelpyProvider({ children }: { children: React.ReactNode }) {
       setVolunteerName,
       menuOpen,
       searchOpen,
+      hideDemo,
+      setHideDemo,
       account,
       authEnabled,
       refreshAccount,

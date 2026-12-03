@@ -27,7 +27,8 @@ export const CATEGORY_UNITS: Record<Category, Unit[]> = {
 };
 
 export type SortKey = "urgency" | "distance" | "least";
-export type Lang = "en" | "fa";
+export type Lang = "en" | "it" | "fa";
+export type Role = "volunteer" | "hub" | "moderator" | "admin";
 export type NeedStatus = "open" | "partial" | "fulfilled";
 
 export type Need = {
@@ -40,8 +41,10 @@ export type Need = {
   quantityClaimed: number;
   urgency: Urgency;
   noteEn: string;
+  noteIt: string;
   noteFa: string;
   placeEn: string;
+  placeIt: string;
   placeFa: string;
   lat: number;
   lng: number;
@@ -50,6 +53,9 @@ export type Need = {
   isSos: boolean;
   hasPhoto: boolean;
   peopleCount: number | null;
+  precise?: boolean;
+  removed?: boolean;
+  removalReason?: string | null;
   reporterName: string | null;
   reporterPhone: string | null;
   createdAt: string;
@@ -62,6 +68,9 @@ export type Account = {
   email: string;
   displayName: string | null;
   helperCode: string;
+  role: Role;
+  restricted: boolean;
+  restrictionReason: string | null;
 };
 
 export type ProfileRequest = {
@@ -112,8 +121,19 @@ export type FeedItem = {
   type: string;
   needId: string | null;
   messageEn: string;
+  messageIt: string;
   messageFa: string;
   createdAt: string;
+};
+
+export type Hub = {
+  id: string;
+  nameEn: string;
+  nameIt: string;
+  nameFa: string;
+  lat: number;
+  lng: number;
+  isDemo: boolean;
 };
 
 export type SyncOp =
@@ -128,12 +148,15 @@ export type SyncOp =
       note: string;
       photo: string | null;
       placeEn: string;
+      placeIt: string;
       placeFa: string;
       lat: number;
       lng: number;
       reporterName: string | null;
       reporterPhone: string | null;
       peopleCount: number | null;
+      deviceId: string;
+      consent: boolean;
       isSos: boolean;
     }
   | {
@@ -174,4 +197,5 @@ export type SyncResult = {
   claimId?: string;
   confirmations?: number;
   already?: boolean;
+  similarNeedId?: string;
 };

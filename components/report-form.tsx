@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { explainError, useHelpy } from "@/components/helpy-context";
+import { suggestCategory } from "@/lib/suggest";
 import { unitLabel } from "@/lib/messages";
 import { CATEGORIES, CATEGORY_UNITS, URGENCIES, type Category, type SyncOp, type Unit, type Urgency } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -29,7 +30,7 @@ async function compressPhoto(file: File) {
 }
 
 export function ReportForm() {
-  const { t, lang, submit, setVolunteerName, volunteerName, account } = useHelpy();
+  const { t, lang, submit, setVolunteerName, volunteerName, account, deviceId } = useHelpy();
   const [category, setCategory] = useState<Category | null>(null);
   const [unit, setUnit] = useState<Unit>("blankets");
   const [quantity, setQuantity] = useState(10);
@@ -44,6 +45,7 @@ export function ReportForm() {
   const shownName = name ?? volunteerName;
   const [phone, setPhone] = useState("");
   const [error, setError] = useState("");
+  const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ queued: boolean; href: string } | null>(null);
 
@@ -70,10 +72,6 @@ export function ReportForm() {
   }
 
   async function onSubmit() {
-    if (!category) {
-      setError(t("pickCategory"));
-      return;
-    }
     if (!location) {
       setError(t("pickPlace"));
       return;
@@ -87,6 +85,17 @@ export function ReportForm() {
       setError(t("badPeople"));
       return;
     }
+    if (!consent) {
+      setError(t("consentRequired"));
+      return;
+    }
+    const suggested = note.trim() ? suggestCategory(note) : null;
+    const chosen = category ?? suggested;
+    if (!chosen) {
+      setError(t("pickCategory"));
+      return;
+    }
+    if (!category && suggested) setCategory(suggested);
     setBusy(true);
     setError("");
     const clientId = crypto.randomUUID();
@@ -94,24 +103,28 @@ export function ReportForm() {
       id: crypto.randomUUID(),
       type: "create",
       clientId,
-      category,
+      category: chosen,
       unit,
       quantityNeeded: quantity,
       urgency,
       note: note.trim(),
       photo,
       placeEn: location.placeEn,
+      placeIt: location.placeIt,
       placeFa: location.placeFa,
       lat: location.lat,
       lng: location.lng,
       reporterName: shownName.trim() || null,
       reporterPhone: phone.trim() || null,
       peopleCount,
+      deviceId: deviceId(),
+      consent: true,
       isSos: false,
     };
     try {
       if (shownName.trim()) setVolunteerName(shownName.trim());
       const result = await submit(op);
+      if (result.similarNeedId) toast.message(t("similarNearby"));
       const href = result.needId ? `/needs/${result.needId}` : `/needs/local-${clientId}`;
       setDone({ queued: result.queued, href });
       toast.success(result.queued ? t("queuedTitle") : t("reportSent"));
@@ -274,6 +287,7 @@ export function ReportForm() {
           placeholder={t("notePlaceholder")}
           className="mt-2 bg-white"
         />
+        <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{t("healthWarning")}</p>
       </div>
       <div>
         <Label htmlFor="photo">
@@ -326,6 +340,15 @@ export function ReportForm() {
           {t("addContact")}
         </button>
       )}
+      <label className="flex items-start gap-3 text-sm leading-relaxed">
+        <input type="checkbox" className="mt-1 size-4" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
+        <span>
+          {t("consentReport")}{" "}
+          <Link href="/privacy" className="font-bold text-primary">
+            {t("privacyNotice")}
+          </Link>
+        </span>
+      </label>
       {error ? (
         <p role="alert" className="text-sm font-semibold text-[#E30613]">
           {error}

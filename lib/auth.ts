@@ -6,7 +6,7 @@ import { cookies } from "next/headers";
 import type { PoolClient } from "pg";
 import { getPool } from "./db";
 import { sessionSecret } from "./session-secret";
-import type { Account, Category, ProfileDelivery, ProfileRequest, Unit } from "./types";
+import type { Account, Category, ProfileDelivery, ProfileRequest, Role, Unit } from "./types";
 
 const scryptAsync = promisify(scrypt);
 const COOKIE = "helpy_session";
@@ -24,6 +24,9 @@ type UserRow = {
   password_hash: string;
   display_name: string | null;
   helper_code: string;
+  role?: string | null;
+  restricted_at?: string | Date | null;
+  restriction_reason?: string | null;
 };
 
 let dummyHash: string | null = null;
@@ -99,13 +102,35 @@ function helperCode() {
   return code;
 }
 
-function accountOf(row: { id: string; email: string; display_name: string | null; helper_code: string }): Account {
+function configuredAdmin(email: string) {
+  return (process.env.ADMIN_EMAILS ?? "")
+    .split(",")
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean)
+    .includes(email);
+}
+
+function accountOf(row: {
+  id: string;
+  email: string;
+  display_name: string | null;
+  helper_code: string;
+  role?: string | null;
+  restricted_at?: string | Date | null;
+  restriction_reason?: string | null;
+}): Account {
   const displayName = row.display_name ? String(row.display_name).trim() : "";
+  const role = (row.role === "admin" || row.role === "moderator" || row.role === "hub" || row.role === "volunteer"
+    ? row.role
+    : "volunteer") as Role;
   return {
     id: String(row.id),
     email: String(row.email),
     displayName: displayName || null,
     helperCode: String(row.helper_code),
+    role: configuredAdmin(String(row.email)) ? "admin" : role,
+    restricted: Boolean(row.restricted_at),
+    restrictionReason: row.restriction_reason ? String(row.restriction_reason) : null,
   };
 }
 
@@ -182,7 +207,7 @@ export async function currentAccount(): Promise<Account | null> {
   if (!token) return null;
   const pool = await getPool();
   const result = await pool.query<UserRow>(
-    `SELECT u.id, u.email, u.password_hash, u.display_name, u.helper_code
+    `SELECT u.id, u.email, u.password_hash, u.display_name, u.helper_code, u.role, u.restricted_at, u.restriction_reason
      FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.id = $1 AND s.expires_at > $2`,
     [sha256(token), new Date().toISOString()],
@@ -223,8 +248,14 @@ function unavailable(): AuthResult {
   return { ok: false, error: "session_unavailable", status: 503 };
 }
 
-export async function signUp(input: { email?: unknown; password?: unknown; displayName?: unknown }): Promise<AuthResult> {
+export async function signUp(input: {
+  email?: unknown;
+  password?: unknown;
+  displayName?: unknown;
+  consent?: unknown;
+}): Promise<AuthResult> {
   if (!sessionSecret()) return unavailable();
+  if (input.consent !== true) return { ok: false, error: "consent_required", status: 400 };
   const email = emailOf(input.email);
   if (!email) return { ok: false, error: "bad_email", status: 400 };
   const password = typeof input.password === "string" ? input.password : "";
@@ -232,6 +263,7 @@ export async function signUp(input: { email?: unknown; password?: unknown; displ
   const displayName = clean(input.displayName, 60) || null;
   const passwordHash = await hashPassword(password);
   const now = new Date().toISOString();
+  const role = configuredAdmin(email) ? "admin" : "volunteer";
 
   let account: Account | null = null;
   for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -240,12 +272,12 @@ export async function signUp(input: { email?: unknown; password?: unknown; displ
     try {
       await withTx(async (db) => {
         await db.query(
-          `INSERT INTO users (id, email, password_hash, display_name, helper_code, created_at)
-           VALUES ($1, $2, $3, $4, $5, $6)`,
-          [id, email, passwordHash, displayName, code, now],
+          `INSERT INTO users (id, email, password_hash, display_name, helper_code, role, consent_at, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          [id, email, passwordHash, displayName, code, role, now, now],
         );
       });
-      account = { id, email, displayName, helperCode: code };
+      account = { id, email, displayName, helperCode: code, role, restricted: false, restrictionReason: null };
       break;
     } catch (error) {
       const constraint = pgConstraint(error);
@@ -346,4 +378,93 @@ export async function profileFor(account: Account) {
     deliveredAt: row.delivered_at instanceof Date ? row.delivered_at.toISOString() : String(row.delivered_at ?? ""),
   }));
   return { requests: requestList, deliveries: deliveryList };
+}
+
+function codeDigest(email: string, code: string) {
+  const secret = sessionSecret();
+  if (!secret) return null;
+  return createHmac("sha256", secret).update(`code:${email}:${code}`).digest("hex");
+}
+
+export async function requestEmailCode(emailRaw: unknown, consent: boolean) {
+  if (!sessionSecret()) return unavailable();
+  const email = emailOf(emailRaw);
+  if (!email) return { ok: false as const, error: "bad_email", status: 400 };
+  const pool = await getPool();
+  const since = new Date(Date.now() - WINDOW_MS).toISOString();
+  const recent = await pool.query<{ c: string }>(
+    "SELECT COUNT(*) AS c FROM email_codes WHERE email = $1 AND created_at > $2",
+    [email, since],
+  );
+  if (Number(recent.rows[0]?.c ?? 0) >= 5) return { ok: false as const, error: "rate_limited", status: 429 };
+  const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+  const digest = codeDigest(email, code);
+  if (!digest) return unavailable();
+  const now = new Date();
+  await pool.query(
+    "INSERT INTO email_codes (id, email, code_hash, expires_at, created_at, consent) VALUES ($1, $2, $3, $4, $5, $6)",
+    [crypto.randomUUID(), email, digest, new Date(now.getTime() + 10 * 60_000).toISOString(), now.toISOString(), consent],
+  );
+  const apiKey = process.env.RESEND_API_KEY?.trim();
+  if (apiKey) {
+    const from = process.env.RESEND_FROM?.trim() || "HELPY <onboarding@resend.dev>";
+    const response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        from,
+        to: [email],
+        subject: "Your HELPY sign-in code",
+        text: `Your HELPY code is ${code}. It expires in 10 minutes. If you did not ask for it, ignore this message.`,
+      }),
+    });
+    if (!response.ok) {
+      console.error("Resend rejected the sign-in email.");
+      return { ok: false as const, error: "auth_failed", status: 502 };
+    }
+  } else if (process.env.NODE_ENV !== "production") {
+    console.info(`HELPY sign-in code for ${email}: ${code}`);
+  } else {
+    return { ok: false as const, error: "email_not_configured", status: 503 };
+  }
+  return { ok: true as const, status: 200 };
+}
+
+export async function verifyEmailCode(emailRaw: unknown, codeRaw: unknown): Promise<AuthResult> {
+  if (!sessionSecret()) return unavailable();
+  const email = emailOf(emailRaw);
+  const code = typeof codeRaw === "string" ? codeRaw.replace(/\D/g, "") : "";
+  if (!email || code.length !== 6) return { ok: false, error: "code_invalid", status: 401 };
+  const digest = codeDigest(email, code);
+  if (!digest) return unavailable();
+  const pool = await getPool();
+  const row = (
+    await pool.query<{ id: string; code_hash: string; consent: boolean }>(
+      "SELECT id, code_hash, consent FROM email_codes WHERE email = $1 AND expires_at > $2 ORDER BY created_at DESC LIMIT 1",
+      [email, new Date().toISOString()],
+    )
+  ).rows[0];
+  const left = Buffer.from(digest);
+  const right = Buffer.from(row?.code_hash ?? digest.replace(/./g, "0"));
+  const match = row && left.length === right.length && timingSafeEqual(left, right);
+  if (!row || !match) return { ok: false, error: "code_invalid", status: 401 };
+  await pool.query("DELETE FROM email_codes WHERE email = $1", [email]);
+  let user = (await pool.query<UserRow>("SELECT * FROM users WHERE email = $1", [email])).rows[0];
+  if (!user) {
+    if (!row.consent) return { ok: false, error: "consent_required", status: 400 };
+    const now = new Date().toISOString();
+    const id = crypto.randomUUID();
+    const role = configuredAdmin(email) ? "admin" : "volunteer";
+    await pool.query(
+      `INSERT INTO users (id, email, password_hash, display_name, helper_code, role, consent_at, created_at)
+       VALUES ($1, $2, 'otp', NULL, $3, $4, $5, $6)`,
+      [id, email, helperCode(), role, now, now],
+    );
+    user = (await pool.query<UserRow>("SELECT * FROM users WHERE id = $1", [id])).rows[0];
+  }
+  if (!user) return { ok: false, error: "auth_failed", status: 500 };
+  if (user.restricted_at) return { ok: false, error: "restricted", status: 403 };
+  const opened = await openSession(user.id);
+  if (!opened) return unavailable();
+  return { ok: true, account: accountOf(user) };
 }

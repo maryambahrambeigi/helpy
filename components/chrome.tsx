@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { useTheme } from "next-themes";
 import { Plus, Search, UserRound, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -37,6 +38,18 @@ export function StatusBanners() {
         </p>
       ) : null}
     </div>
+  );
+}
+
+export function SafetyBanner() {
+  const { t } = useHelpy();
+  return (
+    <p className="shrink-0 bg-[#7f1d1d] px-3 py-1.5 text-center text-xs font-semibold text-white">
+      {t("safetyBanner")}{" "}
+      <a className="underline" href="tel:112">
+        {t("safetyAction")}
+      </a>
+    </p>
   );
 }
 
@@ -129,35 +142,64 @@ export function SearchPanel() {
 }
 
 export function MenuDrawer() {
-  const { t, lang, setLang, menuOpen, setMenuOpen } = useHelpy();
+  const { t, lang, setLang, menuOpen, setMenuOpen, hideDemo, setHideDemo, account } = useHelpy();
+  const { theme, setTheme } = useTheme();
+  const staff = account?.role === "admin" || account?.role === "moderator";
   return (
     <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
-      <SheetContent closeLabel={t("close")} side={lang === "fa" ? "left" : "right"} className="w-[min(100%,24rem)] overflow-y-auto bg-[#f6f3ee] sm:max-w-[24rem]">
+      <SheetContent closeLabel={t("close")} side={lang === "fa" ? "left" : "right"} className="w-[min(100%,24rem)] overflow-y-auto bg-background sm:max-w-[24rem]">
         <SheetHeader>
           <SheetTitle className="text-lg font-extrabold tracking-[0.14em]">
             <span dir="ltr">HELPY</span>
           </SheetTitle>
-          <SheetDescription>{t("accountMenu")}</SheetDescription>
+          <SheetDescription>{t("prototype")}</SheetDescription>
         </SheetHeader>
         <div className="px-4">
           <AccountCard />
         </div>
         <div className="px-4">
           <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted-foreground">{t("language")}</p>
-          <div className="grid grid-cols-2 gap-2">
-            <Button type="button" variant={lang === "en" ? "default" : "outline"} className="h-11" onClick={() => setLang("en")}>
-              {t("english")}
-            </Button>
-            <Button type="button" variant={lang === "fa" ? "default" : "outline"} className="h-11" onClick={() => setLang("fa")}>
-              {t("persian")}
-            </Button>
+          <div className="grid grid-cols-3 gap-2">
+            {(["en", "it", "fa"] as const).map((code) => (
+              <Button key={code} type="button" variant={lang === code ? "default" : "outline"} className="h-11" onClick={() => setLang(code)}>
+                {code === "en" ? t("english") : code === "it" ? t("italian") : t("persian")}
+              </Button>
+            ))}
           </div>
         </div>
-        <DriverPanel />
-        <div className="mt-auto space-y-3 px-4 pb-6 pt-2 text-sm leading-relaxed text-muted-foreground">
-          <p>{t("aboutBody")}</p>
-          <p>{t("installHint")}</p>
+        <div className="px-4">
+          <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted-foreground">{t("theme")}</p>
+          <div className="grid grid-cols-3 gap-2">
+            {(["light", "dark", "system"] as const).map((mode) => (
+              <Button key={mode} type="button" variant={theme === mode ? "default" : "outline"} className="h-11" onClick={() => setTheme(mode)}>
+                {mode === "light" ? t("light") : mode === "dark" ? t("dark") : "Auto"}
+              </Button>
+            ))}
+          </div>
         </div>
+        <div className="px-4">
+          <Button type="button" variant="outline" className="h-11 w-full" onClick={() => setHideDemo(!hideDemo)}>
+            {hideDemo ? t("showDemo") : t("hideDemo")}
+          </Button>
+        </div>
+        <DriverPanel />
+        <nav className="flex flex-col px-4 pb-6 text-sm font-semibold">
+          {staff ? (
+            <Link href="/moderate" onClick={() => setMenuOpen(false)} className="py-2">
+              {t("openModerate")}
+            </Link>
+          ) : null}
+          <Link href="/pledge" onClick={() => setMenuOpen(false)} className="py-2">
+            {t("pledgeLink")}
+          </Link>
+          <Link href="/privacy" onClick={() => setMenuOpen(false)} className="py-2">
+            {t("privacyNotice")}
+          </Link>
+          <Link href="/terms" onClick={() => setMenuOpen(false)} className="py-2">
+            {t("terms")}
+          </Link>
+          <p className="pt-3 font-normal leading-relaxed text-muted-foreground">{t("aboutBody")}</p>
+        </nav>
       </SheetContent>
     </Sheet>
   );

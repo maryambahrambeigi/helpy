@@ -123,7 +123,7 @@ export function DriverPanel() {
                 onClick={() => setMenuOpen(false)}
                 className="block rounded-xl bg-white px-3 py-2 text-xs leading-snug"
               >
-                {lang === "fa" ? item.messageFa : item.messageEn}
+                {lang === "fa" ? item.messageFa : lang === "it" ? item.messageIt : item.messageEn}
               </Link>
             </li>
           ))}

@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import type { SyncOp } from "@/lib/types";
 
 export default function SosPage() {
-  const { t, submit } = useHelpy();
+  const { t, submit, deviceId } = useHelpy();
   const [location, setLocation] = useState<LocationValue | null>(null);
   const [note, setNote] = useState("");
   const [people, setPeople] = useState("");
@@ -45,12 +45,15 @@ export default function SosPage() {
       note: note.trim() || t("sosDefaultNote"),
       photo: null,
       placeEn: location.placeEn,
+      placeIt: location.placeIt,
       placeFa: location.placeFa,
       lat: location.lat,
       lng: location.lng,
       reporterName: null,
       reporterPhone: null,
       peopleCount,
+      deviceId: deviceId(),
+      consent: true,
       isSos: true,
     };
     try {

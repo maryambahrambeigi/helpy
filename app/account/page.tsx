@@ -19,6 +19,10 @@ const ERRORS: Record<string, DictKey> = {
   session_unavailable: "sessionUnavailable",
   auth_failed: "authFailed",
   unavailable: "authFailed",
+  consent_required: "consentRequired",
+  code_invalid: "codeInvalid",
+  email_not_configured: "devCode",
+  restricted: "restricted",
 };
 
 export default function AccountPage() {
@@ -28,6 +32,8 @@ export default function AccountPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
+  const [consent, setConsent] = useState(false);
+  const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -42,6 +48,7 @@ export default function AccountPage() {
           email,
           password,
           displayName: mode === "up" ? displayName : undefined,
+          consent,
         }),
       });
       const data = (await response.json()) as { error?: string };
@@ -111,6 +118,50 @@ export default function AccountPage() {
           className="mt-2 h-12 bg-white"
         />
       </div>
+      <div className="flex gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          className="h-12 flex-1 bg-white"
+          onClick={() =>
+            void fetch("/api/auth/code", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ email, consent }),
+            }).then(async (response) => {
+              const data = (await response.json()) as { error?: string };
+              setError(response.ok ? t("codeSent") : t(ERRORS[data.error ?? ""] ?? "authFailed"));
+            })
+          }
+        >
+          {t("sendCode")}
+        </Button>
+      </div>
+      <div>
+        <Label htmlFor="code">{t("enterCode")}</Label>
+        <Input id="code" dir="ltr" inputMode="numeric" maxLength={6} value={code} onChange={(event) => setCode(event.target.value)} className="mt-2 h-12 bg-white" />
+        <Button
+          type="button"
+          className="mt-2 h-11 w-full"
+          onClick={() =>
+            void fetch("/api/auth/code/verify", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ email, code }),
+            }).then(async (response) => {
+              const data = (await response.json()) as { error?: string };
+              if (!response.ok) {
+                setError(t(ERRORS[data.error ?? ""] ?? "authFailed"));
+                return;
+              }
+              await refreshAccount();
+              router.push("/profile");
+            })
+          }
+        >
+          {t("emailCode")}
+        </Button>
+      </div>
       <div>
         <Label htmlFor="password">{t("password")}</Label>
         <Input
@@ -125,6 +176,17 @@ export default function AccountPage() {
           className="mt-2 h-12 bg-white"
         />
       </div>
+      {mode === "up" ? (
+        <label className="flex items-start gap-3 text-sm leading-relaxed">
+          <input type="checkbox" className="mt-1 size-4" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
+          <span>
+            {t("consentAccount")}{" "}
+            <Link href="/privacy" className="font-bold text-primary">
+              {t("privacyNotice")}
+            </Link>
+          </span>
+        </label>
+      ) : null}
       {mode === "up" ? (
         <div>
           <Label htmlFor="display-name">

@@ -6,6 +6,7 @@ import { MapContainer, TileLayer, useMap } from "react-leaflet";
 import { MarkerClusterGroup } from "leaflet.markercluster";
 import L from "leaflet";
 import { pinSvg } from "@/components/fill-pin";
+import { ITALY_CENTER } from "@/lib/geo";
 import { useHelpy } from "@/components/helpy-context";
 import type { Need } from "@/lib/types";
 import "leaflet/dist/leaflet.css";
@@ -23,8 +24,8 @@ export default function MapView({ needs, selectedId, onSelect, focusId }: Props)
   return (
     <div className="relative h-full">
       <MapContainer
-        center={[34.62, 45.98]}
-        zoom={9}
+        center={[ITALY_CENTER.lat, ITALY_CENTER.lng]}
+        zoom={ITALY_CENTER.zoom}
         className="h-full w-full"
         zoomControl
         attributionControl
@@ -38,7 +39,7 @@ export default function MapView({ needs, selectedId, onSelect, focusId }: Props)
       </MapContainer>
       <LocateButton map={map} />
       <div className="pointer-events-none absolute start-14 end-14 top-3 z-[500] flex justify-center">
-        <div className="pointer-events-auto max-w-full rounded-full bg-white/95 px-3 py-1.5 text-center text-[11px] font-semibold shadow">
+        <div className="pointer-events-auto max-w-full rounded-full bg-card px-3 py-1.5 text-center text-[11px] font-semibold text-card-foreground shadow">
           {t("legend")}
           <span className="mt-0.5 block font-medium text-muted-foreground">{t("clusterHint")}</span>
         </div>
@@ -62,7 +63,7 @@ function LocateButton({ map }: { map: L.Map | null }) {
   return (
     <button
       type="button"
-      className="absolute end-3 top-3 z-[500] grid size-11 place-items-center rounded-full bg-white shadow"
+      className="absolute end-3 top-24 z-[500] grid size-11 place-items-center rounded-full bg-card text-card-foreground shadow"
       aria-label={t("locate")}
       onClick={() => {
         if (!map) return;

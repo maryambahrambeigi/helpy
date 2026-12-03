@@ -4,7 +4,8 @@ import dynamic from "next/dynamic";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useHelpy } from "@/components/helpy-context";
-import { QUICK_PLACES, describePoint, type Place } from "@/lib/places";
+import { ITALY_CENTER } from "@/lib/geo";
+import { placeLabel, QUICK_PLACES, describePoint, type Place } from "@/lib/places";
 import { cn } from "@/lib/utils";
 
 const MapPicker = dynamic(() => import("@/components/map-picker"), {
@@ -12,7 +13,7 @@ const MapPicker = dynamic(() => import("@/components/map-picker"), {
   loading: () => <div className="h-[220px] rounded-2xl bg-[#e7e0d6]" />,
 });
 
-export type LocationValue = { lat: number; lng: number; placeEn: string; placeFa: string };
+export type LocationValue = { lat: number; lng: number; placeEn: string; placeIt: string; placeFa: string };
 
 export function LocationField({
   value,
@@ -23,11 +24,11 @@ export function LocationField({
 }) {
   const { t, lang } = useHelpy();
   const [geoError, setGeoError] = useState(false);
-  const center = value ?? { lat: 34.62, lng: 45.98 };
+  const center = value ?? { lat: ITALY_CENTER.lat, lng: ITALY_CENTER.lng };
 
   function choose(place: Place) {
     setGeoError(false);
-    onChange({ lat: place.lat, lng: place.lng, placeEn: place.en, placeFa: place.fa });
+    onChange({ lat: place.lat, lng: place.lng, placeEn: place.en, placeIt: place.it, placeFa: place.fa });
   }
 
   function locate() {
@@ -47,7 +48,7 @@ export function LocationField({
     );
   }
 
-  const label = value ? (lang === "fa" ? value.placeFa : value.placeEn) : null;
+  const label = value ? placeLabel({ en: value.placeEn, it: value.placeIt, fa: value.placeFa }, lang) : null;
 
   return (
     <div className="space-y-3">
@@ -71,7 +72,7 @@ export function LocationField({
                   active ? "border-primary bg-primary text-white" : "border-black/10 bg-white",
                 )}
               >
-                {lang === "fa" ? place.fa : place.en}
+                {placeLabel(place, lang)}
               </button>
             );
           })}

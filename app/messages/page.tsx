@@ -44,7 +44,7 @@ export default function MessagesPage() {
         {feed.map((item) => (
           <li key={item.id}>
             <Link href={item.needId ? `/needs/${item.needId}` : "/map"} className="block rounded-2xl bg-white px-3 py-3">
-              <p className="text-sm leading-snug">{lang === "fa" ? item.messageFa : item.messageEn}</p>
+              <p className="text-sm leading-snug">{lang === "fa" ? item.messageFa : lang === "it" ? item.messageIt : item.messageEn}</p>
               <p className="mt-1 text-xs text-muted-foreground">{timeAgo(item.createdAt, lang)}</p>
             </Link>
           </li>

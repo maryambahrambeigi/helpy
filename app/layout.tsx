@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { Outfit, Vazirmatn } from "next/font/google";
 import { AppShell } from "@/components/app-shell";
+import { ThemeProvider } from "@/components/theme-provider";
 import { sessionSecret } from "@/lib/session-secret";
 import "./globals.css";
 
@@ -53,12 +54,14 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <script
           dangerouslySetInnerHTML={{
             __html:
-              'try{var l=localStorage.getItem("helpy-lang");if(l==="fa"){document.documentElement.lang="fa";document.documentElement.dir="rtl";}}catch(e){}',
+              'try{var l=localStorage.getItem("helpy-lang");if(!l){var n=(navigator.language||"").toLowerCase();l=n.indexOf("fa")===0?"fa":n.indexOf("it")===0?"it":"en";}document.documentElement.lang=l==="fa"?"fa":l==="it"?"it":"en";document.documentElement.dir=l==="fa"?"rtl":"ltr";}catch(e){}',
           }}
         />
       </head>
       <body>
-        <AppShell>{children}</AppShell>
+        <ThemeProvider>
+          <AppShell>{children}</AppShell>
+        </ThemeProvider>
       </body>
     </html>
   );

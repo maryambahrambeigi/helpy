@@ -1,7 +1,8 @@
 import "server-only";
 
 import { Pool, type PoolClient, type QueryResult, type QueryResultRow } from "pg";
-import { DEMO_NEEDS } from "./demo-seed";
+import { DEMO_HUBS, DEMO_NEEDS } from "./demo-seed";
+import { fuzzCoordinate } from "./geo";
 import { claimEvent, confirmEvent, deliverEvent, reportEvent } from "./messages";
 import { databaseUrl, poolConfig, seedDemoEnabled } from "./pg-config";
 import { PLACES, type Place } from "./places";
@@ -29,13 +30,19 @@ type NeedRow = {
   quantity_delivered: number | string;
   urgency: string;
   note_en: string;
+  note_it: string | null;
   note_fa: string;
   place_en: string;
+  place_it: string | null;
   place_fa: string;
   lat: number | string;
   lng: number | string;
   reporter_name: string | null;
   reporter_phone: string | null;
+  reporter_device_id: string | null;
+  reporter_user_id: string | null;
+  removed_at: string | Date | null;
+  removal_reason: string | null;
   confirmations: number | string;
   is_demo: boolean | number;
   is_sos: boolean | number;
@@ -143,6 +150,67 @@ CREATE INDEX IF NOT EXISTS idx_claims_user ON claims(user_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_login_attempts_email ON login_attempts(email, created_at);
 CREATE INDEX IF NOT EXISTS idx_login_attempts_ip ON login_attempts(ip, created_at);
+ALTER TABLE needs ADD COLUMN IF NOT EXISTS note_it TEXT NOT NULL DEFAULT '';
+ALTER TABLE needs ADD COLUMN IF NOT EXISTS place_it TEXT NOT NULL DEFAULT '';
+ALTER TABLE needs ADD COLUMN IF NOT EXISTS reporter_device_id TEXT;
+ALTER TABLE needs ADD COLUMN IF NOT EXISTS consent_at TEXT;
+ALTER TABLE needs ADD COLUMN IF NOT EXISTS removed_at TEXT;
+ALTER TABLE needs ADD COLUMN IF NOT EXISTS removal_reason TEXT;
+ALTER TABLE needs ADD COLUMN IF NOT EXISTS anonymised_at TEXT;
+ALTER TABLE events ADD COLUMN IF NOT EXISTS message_it TEXT NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'volunteer';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS consent_at TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS restricted_at TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS restriction_reason TEXT;
+CREATE TABLE IF NOT EXISTS hubs (
+  id TEXT PRIMARY KEY,
+  name_en TEXT NOT NULL,
+  name_it TEXT NOT NULL,
+  name_fa TEXT NOT NULL,
+  lat DOUBLE PRECISION NOT NULL,
+  lng DOUBLE PRECISION NOT NULL,
+  is_demo BOOLEAN NOT NULL DEFAULT FALSE
+);
+CREATE TABLE IF NOT EXISTS content_reports (
+  id TEXT PRIMARY KEY,
+  need_id TEXT NOT NULL,
+  reporter_user_id TEXT,
+  reason TEXT NOT NULL,
+  details TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS moderation_actions (
+  id TEXT PRIMARY KEY,
+  need_id TEXT,
+  user_id TEXT,
+  action TEXT NOT NULL,
+  statement TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS appeals (
+  id TEXT PRIMARY KEY,
+  action_id TEXT,
+  user_id TEXT,
+  message TEXT NOT NULL,
+  status TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS email_codes (
+  id TEXT PRIMARY KEY,
+  email TEXT NOT NULL,
+  code_hash TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  consent BOOLEAN NOT NULL DEFAULT FALSE
+);
+ALTER TABLE email_codes ADD COLUMN IF NOT EXISTS consent BOOLEAN NOT NULL DEFAULT FALSE;
+CREATE TABLE IF NOT EXISTS submission_attempts (
+  id TEXT PRIMARY KEY,
+  ip TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_content_reports_status ON content_reports(status, created_at);
 `;
 
 const globalForDb = globalThis as unknown as { __helpyPool?: Promise<Pool> };
@@ -150,7 +218,8 @@ const globalForDb = globalThis as unknown as { __helpyPool?: Promise<Pool> };
 const NEED_SELECT = `
   SELECT
     id, client_id, category, unit, quantity_needed, quantity_delivered, urgency,
-    note_en, note_fa, place_en, place_fa, lat, lng, reporter_name, reporter_phone,
+    note_en, note_it, note_fa, place_en, place_it, place_fa, lat, lng, reporter_name, reporter_phone,
+    reporter_device_id, reporter_user_id, removed_at, removal_reason,
     confirmations, is_demo, is_sos, people_count, created_at, updated_at,
     (photo IS NOT NULL AND photo <> '') AS has_photo,
     COALESCE((SELECT SUM(quantity) FROM claims WHERE need_id = needs.id AND status = 'claimed'), 0) AS quantity_claimed
@@ -178,8 +247,10 @@ function mapNeed(row: NeedRow): Need {
     quantityClaimed: Number(row.quantity_claimed ?? 0),
     urgency: row.urgency as Urgency,
     noteEn: String(row.note_en ?? ""),
+    noteIt: String(row.note_it ?? row.note_en ?? ""),
     noteFa: String(row.note_fa ?? ""),
     placeEn: String(row.place_en),
+    placeIt: String(row.place_it || row.place_en),
     placeFa: String(row.place_fa),
     lat: Number(row.lat),
     lng: Number(row.lng),
@@ -190,6 +261,8 @@ function mapNeed(row: NeedRow): Need {
     peopleCount: row.people_count == null || row.people_count === "" ? null : Number(row.people_count),
     reporterName: row.reporter_name ? String(row.reporter_name) : null,
     reporterPhone: row.reporter_phone ? String(row.reporter_phone) : null,
+    removed: Boolean(row.removed_at),
+    removalReason: row.removal_reason ? String(row.removal_reason) : null,
     createdAt: iso(row.created_at) ?? "",
     updatedAt: iso(row.updated_at) ?? "",
   };
@@ -218,8 +291,9 @@ function hoursAgo(hours: number) {
   return new Date(Date.now() - hours * 3600_000).toISOString();
 }
 
-async function seed(pool: Pool) {
-  const count = await pool.query<{ c: string }>("SELECT COUNT(*) AS c FROM needs");
+async function seed(pool: Pool, force = false) {
+  if (!force && process.env.SEED_DEMO === "false") return;
+  const count = await pool.query<{ c: string }>("SELECT COUNT(*) AS c FROM needs WHERE is_demo = TRUE");
   if (Number(count.rows[0]?.c ?? 0) > 0) return;
 
   const client = await pool.connect();
@@ -238,22 +312,16 @@ async function seed(pool: Pool) {
         throw new Error(`seed mismatch ${demo.id}`);
       }
       const created = hoursAgo(demo.hoursAgo);
-      const located: Place = {
-        ...spot,
-        en: demo.placeEn ?? spot.en,
-        fa: demo.placeFa ?? spot.fa,
-        lat: demo.lat ?? spot.lat,
-        lng: demo.lng ?? spot.lng,
-      };
+      const located: Place = spot;
       await client.query(
         `INSERT INTO needs (
           id, client_id, category, unit, quantity_needed, quantity_delivered, urgency,
-          note_en, note_fa, photo, place_en, place_fa, lat, lng, reporter_name, reporter_phone,
-          confirmations, is_demo, is_sos, created_at, updated_at
+          note_en, note_it, note_fa, photo, place_en, place_it, place_fa, lat, lng, reporter_name, reporter_phone,
+          people_count, confirmations, is_demo, is_sos, created_at, updated_at
         ) VALUES (
           $1, NULL, $2, $3, $4, $5, $6,
-          $7, $8, NULL, $9, $10, $11, $12, $13, NULL,
-          $14, TRUE, $15, $16, $17
+          $7, $8, $9, NULL, $10, $11, $12, $13, $14, NULL, NULL,
+          $15, $16, TRUE, $17, $18, $19
         )`,
         [
           demo.id,
@@ -263,12 +331,14 @@ async function seed(pool: Pool) {
           demo.delivered,
           demo.urgency,
           demo.noteEn,
+          demo.noteIt,
           demo.noteFa,
           located.en,
+          located.it,
           located.fa,
           located.lat,
           located.lng,
-          demo.reporter ?? null,
+          demo.people,
           demo.confirms,
           Boolean(demo.isSos),
           created,
@@ -345,6 +415,14 @@ async function seed(pool: Pool) {
         );
       }
     }
+    for (const hub of DEMO_HUBS) {
+      await client.query(
+        `INSERT INTO hubs (id, name_en, name_it, name_fa, lat, lng, is_demo)
+         VALUES ($1, $2, $3, $4, $5, $6, TRUE)
+         ON CONFLICT (id) DO NOTHING`,
+        [hub.id, hub.en, hub.it, hub.fa, hub.lat, hub.lng],
+      );
+    }
     await client.query("COMMIT");
   } catch (error) {
     await client.query("ROLLBACK");
@@ -354,10 +432,34 @@ async function seed(pool: Pool) {
   }
 }
 
+async function anonymiseResolved(pool: Pool) {
+  const cutoff = new Date(Date.now() - 365 * 24 * 3600_000).toISOString();
+  const now = new Date().toISOString();
+  await pool.query(
+    `UPDATE needs SET
+      reporter_name = NULL, reporter_phone = NULL, photo = NULL,
+      reporter_user_id = NULL, reporter_device_id = NULL,
+      note_en = '', note_it = '', note_fa = '', anonymised_at = $1
+     WHERE anonymised_at IS NULL AND quantity_delivered >= quantity_needed AND updated_at < $2`,
+    [now, cutoff],
+  );
+}
+
+async function promoteConfiguredAdmins(pool: Pool) {
+  const emails = (process.env.ADMIN_EMAILS ?? "")
+    .split(",")
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
+  if (emails.length === 0) return;
+  await pool.query("UPDATE users SET role = 'admin' WHERE lower(email) = ANY($1::text[])", [emails]);
+}
+
 async function createPool() {
   const pool = new Pool(poolConfig(databaseUrl()));
   await migrate(pool);
-  if (seedDemoEnabled()) await seed(pool);
+  await anonymiseResolved(pool);
+  await promoteConfiguredAdmins(pool);
+  await seed(pool);
   return pool;
 }
 
@@ -387,15 +489,48 @@ export async function pingDatabase() {
   await one("SELECT 1 AS ok");
 }
 
-export async function listNeeds() {
-  const rows = await many<NeedRow>(`${NEED_SELECT} ORDER BY created_at DESC`);
-  return rows.map(mapNeed);
+export function toPublicNeed(need: Need): Need {
+  const fuzzy = fuzzCoordinate(need.lat, need.lng, need.id);
+  return { ...need, lat: fuzzy.lat, lng: fuzzy.lng, reporterPhone: null, precise: false };
 }
 
-export async function getNeed(id: string, deviceId = ""): Promise<NeedDetail | null> {
+export async function listNeeds() {
+  const rows = await many<NeedRow>(`${NEED_SELECT} WHERE removed_at IS NULL ORDER BY created_at DESC`);
+  return rows.map((row) => toPublicNeed(mapNeed(row)));
+}
+
+export async function listHubs() {
+  const rows = await many<{ id: string; name_en: string; name_it: string; name_fa: string; lat: number; lng: number; is_demo: boolean }>(
+    "SELECT id, name_en, name_it, name_fa, lat, lng, is_demo FROM hubs ORDER BY name_en",
+  );
+  return rows.map((row) => ({
+    id: String(row.id),
+    nameEn: String(row.name_en),
+    nameIt: String(row.name_it),
+    nameFa: String(row.name_fa),
+    lat: Number(row.lat),
+    lng: Number(row.lng),
+    isDemo: flag(row.is_demo),
+  }));
+}
+
+export async function getNeed(
+  id: string,
+  viewer: { deviceId?: string; userId?: string | null; role?: string | null } = {},
+): Promise<NeedDetail | null> {
+  const deviceId = viewer.deviceId ?? "";
   const row = await one<NeedRow>(`${NEED_SELECT} WHERE id = $1`, [id]);
   if (!row) return null;
-  const photoRow = await one<{ photo: string | null }>("SELECT photo FROM needs WHERE id = $1", [id]);
+  const staff = viewer.role === "admin" || viewer.role === "moderator";
+  const owner =
+    Boolean(viewer.userId && row.reporter_user_id && viewer.userId === row.reporter_user_id) ||
+    Boolean(deviceId && row.reporter_device_id && deviceId === row.reporter_device_id);
+  if (row.removed_at && !staff && !owner) return null;
+  const assigned = viewer.userId
+    ? await one<{ ok: number }>("SELECT 1 AS ok FROM claims WHERE need_id = $1 AND user_id = $2", [id, viewer.userId])
+    : undefined;
+  const precise = staff || owner || Boolean(assigned);
+  const photoRow = precise ? await one<{ photo: string | null }>("SELECT photo FROM needs WHERE id = $1", [id]) : undefined;
   const confirmed = await one<{ ok: number }>(
     "SELECT 1 AS ok FROM confirmations WHERE need_id = $1 AND device_id = $2",
     [id, deviceId],
@@ -403,8 +538,18 @@ export async function getNeed(id: string, deviceId = ""): Promise<NeedDetail | n
   const claims = (await many<ClaimRow>("SELECT * FROM claims WHERE need_id = $1 ORDER BY created_at DESC", [id])).map(
     (claim) => mapClaim(claim, deviceId),
   );
+  const mapped = mapNeed(row);
+  if (!precise) {
+    const fuzzy = fuzzCoordinate(mapped.lat, mapped.lng, mapped.id);
+    mapped.lat = fuzzy.lat;
+    mapped.lng = fuzzy.lng;
+    mapped.reporterPhone = null;
+    mapped.precise = false;
+  } else {
+    mapped.precise = true;
+  }
   return {
-    ...mapNeed(row),
+    ...mapped,
     photo: photoRow?.photo ? String(photoRow.photo) : null,
     confirmedByMe: Boolean(confirmed),
     claims,
@@ -417,9 +562,10 @@ export async function listFeed(limit = 40): Promise<FeedItem[]> {
     type: string;
     need_id: string | null;
     message_en: string;
+    message_it: string | null;
     message_fa: string;
     created_at: string | Date;
-  }>("SELECT id, type, need_id, message_en, message_fa, created_at FROM events ORDER BY created_at DESC LIMIT $1", [
+  }>("SELECT id, type, need_id, message_en, message_it, message_fa, created_at FROM events ORDER BY created_at DESC LIMIT $1", [
     limit,
   ]);
   return rows.map((row) => ({
@@ -427,6 +573,7 @@ export async function listFeed(limit = 40): Promise<FeedItem[]> {
     type: String(row.type),
     needId: row.need_id ? String(row.need_id) : null,
     messageEn: String(row.message_en),
+    messageIt: String(row.message_it || row.message_en),
     messageFa: String(row.message_fa),
     createdAt: iso(row.created_at) ?? "",
   }));
@@ -538,17 +685,14 @@ async function insertEvent(
   db: PoolClient,
   type: string,
   needId: string,
-  message: { en: string; fa: string },
+  message: { en: string; it?: string; fa: string },
   at: string,
 ) {
-  await q(db, "INSERT INTO events (id, type, need_id, message_en, message_fa, created_at) VALUES ($1, $2, $3, $4, $5, $6)", [
-    crypto.randomUUID(),
-    type,
-    needId,
-    message.en,
-    message.fa,
-    at,
-  ]);
+  await q(
+    db,
+    "INSERT INTO events (id, type, need_id, message_en, message_it, message_fa, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+    [crypto.randomUUID(), type, needId, message.en, message.it || message.en, message.fa, at],
+  );
 }
 
 function changed(result: QueryResult) {
@@ -559,9 +703,18 @@ async function applyCreate(
   db: PoolClient,
   op: Extract<SyncOp, { type: "create" }>,
   userId: string | null,
+  ip: string,
 ): Promise<SyncResult> {
   const existing = await q<{ id: string }>(db, "SELECT id FROM needs WHERE client_id = $1", [op.clientId]);
   if (existing.rows[0]) return { id: op.id, ok: true, needId: String(existing.rows[0].id), already: true };
+  if (!op.consent) fail("consent_required");
+  const since = new Date(Date.now() - 10 * 60_000).toISOString();
+  const attempts = await q<{ c: string }>(
+    db,
+    "SELECT COUNT(*) AS c FROM submission_attempts WHERE ip = $1 AND created_at > $2",
+    [ip || "unknown", since],
+  );
+  if (Number(attempts.rows[0]?.c ?? 0) >= 8) fail("rate_limited");
   const category = inSet(op.category, CATEGORIES);
   const unit = inSet(op.unit, UNITS);
   const urgency = inSet(op.urgency, URGENCIES);
@@ -569,6 +722,7 @@ async function applyCreate(
   if (quantity == null) fail("bad_quantity");
   const note = clean(op.note, 280);
   const placeEn = clean(op.placeEn, 80);
+  const placeIt = clean(op.placeIt, 80) || placeEn;
   const placeFa = clean(op.placeFa, 80);
   if (!placeEn || !placeFa) fail("invalid");
   const lat = coord(op.lat, -90, 90);
@@ -589,10 +743,10 @@ async function applyCreate(
     db,
     `INSERT INTO needs (
       id, client_id, category, unit, quantity_needed, quantity_delivered, urgency,
-      note_en, note_fa, photo, place_en, place_fa, lat, lng, reporter_name, reporter_phone,
-      people_count, reporter_user_id, confirmations, is_demo, is_sos, created_at, updated_at
+      note_en, note_it, note_fa, photo, place_en, place_it, place_fa, lat, lng, reporter_name, reporter_phone,
+      people_count, reporter_user_id, reporter_device_id, consent_at, confirmations, is_demo, is_sos, created_at, updated_at
     ) VALUES (
-      $1, $2, $3, $4, $5, 0, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, 0, FALSE, $18, $19, $20
+      $1, $2, $3, $4, $5, 0, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, 0, FALSE, $21, $22, $23
     )`,
     [
       needId,
@@ -603,8 +757,10 @@ async function applyCreate(
       isSos ? "critical" : urgency,
       storedNote,
       storedNote,
+      storedNote,
       photo,
       placeEn,
+      placeIt,
       placeFa,
       lat,
       lng,
@@ -612,13 +768,34 @@ async function applyCreate(
       phone,
       peopleCount,
       userId,
+      clean(op.deviceId, 80) || null,
+      now,
       isSos,
       now,
       now,
     ],
   );
-  await insertEvent(db, isSos ? "sos" : "report", needId, reportEvent({ isSos, quantityNeeded: quantity, unit, placeEn, placeFa }), now);
-  return { id: op.id, ok: true, needId };
+  await q(db, "INSERT INTO submission_attempts (id, ip, created_at) VALUES ($1, $2, $3)", [
+    crypto.randomUUID(),
+    (ip || "unknown").slice(0, 64),
+    now,
+  ]);
+  const similar = await q<{ id: string }>(
+    db,
+    `SELECT id FROM needs
+     WHERE id <> $1 AND category = $2 AND removed_at IS NULL AND quantity_delivered < quantity_needed
+       AND lat BETWEEN $3 AND $4 AND lng BETWEEN $5 AND $6
+     LIMIT 1`,
+    [needId, category, lat - 0.012, lat + 0.012, lng - 0.012, lng + 0.012],
+  );
+  await insertEvent(
+    db,
+    isSos ? "sos" : "report",
+    needId,
+    reportEvent({ isSos, quantityNeeded: quantity, unit, placeEn, placeIt, placeFa }),
+    now,
+  );
+  return { id: op.id, ok: true, needId, similarNeedId: similar.rows[0] ? String(similar.rows[0].id) : undefined };
 }
 
 async function applyConfirm(db: PoolClient, op: Extract<SyncOp, { type: "confirm" }>): Promise<SyncResult> {
@@ -759,12 +936,13 @@ async function applyDeliver(db: PoolClient, op: Extract<SyncOp, { type: "deliver
   return { id: op.id, ok: true, claimId: String(claim.id), needId: String(need.id) };
 }
 
-async function applyOne(op: SyncOp, userId: string | null): Promise<SyncResult> {
+async function applyOne(op: SyncOp, userId: string | null, ip: string, restricted: boolean): Promise<SyncResult> {
   if (!op || typeof op !== "object" || typeof op.type !== "string" || typeof op.id !== "string") fail("invalid");
   idOf(op.id);
   if ("clientId" in op && op.clientId) idOf(op.clientId);
+  if (restricted && (op.type === "create" || op.type === "claim")) fail("restricted");
   return withTx(async (db) => {
-    if (op.type === "create") return applyCreate(db, op, userId);
+    if (op.type === "create") return applyCreate(db, op, userId, ip);
     if (op.type === "confirm") return applyConfirm(db, op);
     if (op.type === "claim") return applyClaim(db, op, userId);
     if (op.type === "deliver") return applyDeliver(db, op);
@@ -772,13 +950,28 @@ async function applyOne(op: SyncOp, userId: string | null): Promise<SyncResult> 
   });
 }
 
-const KNOWN = new Set(["not_found", "too_much", "invalid", "not_your_claim", "photo_too_large", "bad_quantity", "database_not_configured"]);
+const KNOWN = new Set([
+  "not_found",
+  "too_much",
+  "invalid",
+  "not_your_claim",
+  "photo_too_large",
+  "bad_quantity",
+  "database_not_configured",
+  "consent_required",
+  "rate_limited",
+  "restricted",
+]);
 
-export async function applySync(ops: SyncOp[], userId: string | null = null): Promise<SyncResult[]> {
+export async function applySync(
+  ops: SyncOp[],
+  actor: { userId: string | null; restricted?: boolean } | null = null,
+  ip = "unknown",
+): Promise<SyncResult[]> {
   const results: SyncResult[] = [];
   for (const op of ops) {
     try {
-      results.push(await applyOne(op, userId));
+      results.push(await applyOne(op, actor?.userId ?? null, ip, Boolean(actor?.restricted)));
     } catch (error) {
       const message = error instanceof Error ? error.message : "invalid";
       if (message === "database_not_configured") throw error;
@@ -790,4 +983,15 @@ export async function applySync(ops: SyncOp[], userId: string | null = null): Pr
     }
   }
   return results;
+}
+
+export async function resetDemoData() {
+  const pool = await getPool();
+  await pool.query("DELETE FROM confirmations WHERE need_id IN (SELECT id FROM needs WHERE is_demo = TRUE)");
+  await pool.query("DELETE FROM claims WHERE need_id IN (SELECT id FROM needs WHERE is_demo = TRUE)");
+  await pool.query("DELETE FROM events WHERE need_id IN (SELECT id FROM needs WHERE is_demo = TRUE)");
+  await pool.query("DELETE FROM content_reports WHERE need_id IN (SELECT id FROM needs WHERE is_demo = TRUE)");
+  await pool.query("DELETE FROM needs WHERE is_demo = TRUE");
+  await pool.query("DELETE FROM hubs WHERE is_demo = TRUE");
+  await seed(pool, true);
 }

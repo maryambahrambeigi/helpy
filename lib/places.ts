@@ -3,34 +3,31 @@ import { haversineKm } from "./format";
 export type Place = {
   id: string;
   en: string;
+  it: string;
   fa: string;
   lat: number;
   lng: number;
 };
 
-/** Towns and villages in Kermanshah province. Coordinates from OpenStreetMap. */
+/** Towns around the 2016 central Italy earthquakes. Coordinates from OpenStreetMap. */
 export const PLACES: Place[] = [
-  { id: "kuik", en: "Kuik", fa: "کوئیک", lat: 34.56139, lng: 45.86194 },
-  { id: "ezgeleh", en: "Ezgeleh", fa: "ازگله", lat: 34.8322142, lng: 45.8424966 },
-  { id: "sarpol", en: "Sarpol-e Zahab", fa: "سرپل ذهاب", lat: 34.4607687, lng: 45.863763 },
-  { id: "qasr", en: "Qasr-e Shirin", fa: "قصر شیرین", lat: 34.515594, lng: 45.5800155 },
-  { id: "banzardeh", en: "Ban Zardeh", fa: "بان‌زره", lat: 34.543397, lng: 45.953495 },
-  { id: "tazehabad", en: "Tazehabad", fa: "تازه‌آباد", lat: 34.7390185, lng: 46.1495838 },
-  { id: "rijab", en: "Rijab", fa: "ریجاب", lat: 34.469818, lng: 45.988165 },
-  { id: "zardeh", en: "Zardeh", fa: "زرده", lat: 34.2765208, lng: 46.2637312 },
-  { id: "gilan", en: "Gilan-e Gharb", fa: "گیلانغرب", lat: 34.1411088, lng: 45.9140759 },
-  { id: "eslamabad", en: "Eslamabad-e Gharb", fa: "اسلام‌آباد غرب", lat: 34.1132923, lng: 46.5257463 },
-  { id: "javanrud", en: "Javanrud", fa: "جوانرود", lat: 34.808461, lng: 46.4930805 },
-  { id: "paveh", en: "Paveh", fa: "پاوه", lat: 35.0458307, lng: 46.3622191 },
-  { id: "ravansar", en: "Ravansar", fa: "روانسر", lat: 34.7161309, lng: 46.6508369 },
-  { id: "sumar", en: "Sumar", fa: "سومار", lat: 33.8862053, lng: 45.6388242 },
+  { id: "amatrice", en: "Amatrice", it: "Amatrice", fa: "آماتریچه", lat: 42.6286, lng: 13.2906 },
+  { id: "accumoli", en: "Accumoli", it: "Accumoli", fa: "آکومولی", lat: 42.6947, lng: 13.2478 },
+  { id: "norcia", en: "Norcia", it: "Norcia", fa: "نورچا", lat: 42.7931, lng: 13.0964 },
+  { id: "arquata", en: "Arquata del Tronto", it: "Arquata del Tronto", fa: "آرکواتا دل ترونتو", lat: 42.7725, lng: 13.2964 },
+  { id: "pescara", en: "Pescara del Tronto", it: "Pescara del Tronto", fa: "پسکارا دل ترونتو", lat: 42.7508, lng: 13.2708 },
+  { id: "castelluccio", en: "Castelluccio", it: "Castelluccio", fa: "کاستلوچو", lat: 42.8286, lng: 13.2056 },
+  { id: "campotosto", en: "Campotosto", it: "Campotosto", fa: "کامپوتوستو", lat: 42.5589, lng: 13.3681 },
+  { id: "cittareale", en: "Cittareale", it: "Cittareale", fa: "چیتارئاله", lat: 42.6167, lng: 13.1572 },
+  { id: "montereale", en: "Montereale", it: "Montereale", fa: "مونترئاله", lat: 42.5236, lng: 13.2458 },
+  { id: "posta", en: "Posta", it: "Posta", fa: "پوستا", lat: 42.5267, lng: 13.0978 },
 ];
 
-const QUICK_IDS = ["kuik", "ezgeleh", "sarpol", "qasr", "banzardeh", "tazehabad", "rijab", "sumar", "zardeh", "gilan"];
+const QUICK_IDS = ["amatrice", "accumoli", "norcia", "arquata", "pescara", "castelluccio", "campotosto", "cittareale"];
 
 export const QUICK_PLACES = QUICK_IDS.map((id) => PLACES.find((place) => place.id === id)!);
 
-export function nearestPlace(lat: number, lng: number, maxKm = 15) {
+export function nearestPlace(lat: number, lng: number, maxKm = 18) {
   let best: { place: Place; km: number } | null = null;
   for (const place of PLACES) {
     const km = haversineKm(lat, lng, place.lat, place.lng);
@@ -41,12 +38,22 @@ export function nearestPlace(lat: number, lng: number, maxKm = 15) {
 }
 
 export function describePoint(lat: number, lng: number) {
-  const near = nearestPlace(lat, lng, 18);
+  const near = nearestPlace(lat, lng, 22);
   if (!near) {
-    return { placeEn: "Dropped pin", placeFa: "نقطهٔ انتخاب‌شده" };
+    return { placeEn: "Dropped pin", placeIt: "Punto scelto", placeFa: "نقطهٔ انتخاب‌شده" };
   }
   if (near.km <= 1.6) {
-    return { placeEn: near.place.en, placeFa: near.place.fa };
+    return { placeEn: near.place.en, placeIt: near.place.it, placeFa: near.place.fa };
   }
-  return { placeEn: `Near ${near.place.en}`, placeFa: `نزدیک ${near.place.fa}` };
+  return {
+    placeEn: `Near ${near.place.en}`,
+    placeIt: `Vicino a ${near.place.it}`,
+    placeFa: `نزدیک ${near.place.fa}`,
+  };
+}
+
+export function placeLabel(place: { en: string; it: string; fa: string }, lang: "en" | "it" | "fa") {
+  if (lang === "fa") return place.fa;
+  if (lang === "it") return place.it;
+  return place.en;
 }

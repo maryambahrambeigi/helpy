@@ -5,7 +5,7 @@ services:
     name: helpy
     runtime: node
     plan: free
-    region: oregon
+    region: frankfurt
     buildCommand: npm ci && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
@@ -13,7 +13,15 @@ services:
       - key: NODE_VERSION
         value: "22.21.0"
       - key: SEED_DEMO
-        value: "false"
+        value: "true"
+      - key: ADMIN_EMAILS
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM
+        sync: false
+      - key: CONTACT_EMAIL
+        sync: false
       - key: DATABASE_URL
         sync: false
       - key: SESSION_SECRET

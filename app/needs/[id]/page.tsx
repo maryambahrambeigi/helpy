@@ -19,6 +19,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { explainError, useHelpy } from "@/components/helpy-context";
+import { NeedTools } from "@/components/need-tools";
 import { urgencyColor } from "@/lib/format";
 import { needStatus, remainingOf } from "@/lib/logic";
 import { needTitle, noteText, placeName, unitLabel } from "@/lib/messages";
@@ -282,6 +283,7 @@ export default function NeedPage() {
           </>
         ) : null}
       </p>
+      <NeedTools need={need} />
       <Link href={`/map?need=${need.id}`} className="inline-flex font-bold text-primary">
         {t("showOnMap")}
       </Link>
